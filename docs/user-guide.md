@@ -110,7 +110,11 @@ provenance and the rename is recorded.
 ## 3. Samples and experimental design
 
 **Set up analysis**, at the top right of an experiment, opens three steps:
-**Plate layout**, **Samples & design** and **Normalization**.
+**Check samples**, **Choose comparisons** and **Review & calculate**.
+Use **Save and continue** to move forward. The optional plate editor is under
+**Experiment settings & plate assignments** in the sample check; a direct link appears
+when sample assignments need attention. Results tabs are hidden
+while setting up and are available through **Back to results**.
 
 ### Numbered samples
 
@@ -229,22 +233,29 @@ a series separate from the samples without the label.
 **Replicate numbers after `_`, `-` or a space.** Older names often count replicates
 as `LAD046_LNP4_50_1`, `LAD046_LNP4_50_2`, `Apt 44 1-2` or `IMR90 2`. Such a number
 can also be a dose or a sample number, so it is never applied without your answer.
-**Samples & design** lists every group of names in one run that differ only in a
+**Check samples** lists every group of names in one run that differ only in a
 short run of consecutive final numbers (`_1, _2` or `_3, _4`, at most six). Tick the
-groups whose names are replicates of one condition, then save: a ticked
+groups whose names are replicates of one condition, then choose **Save and continue**: a ticked
 `LAD046_LNP4_50` group becomes that condition with replicates 1 and 2, and unticked
 names stay their own conditions. Any other guess in a name, such as a time point
 read from `d7`, is shown next to its group. The answers are saved and not asked
-again; unsaved edits of other rows stay unsaved. The workbench never asks about
+again. The selected interpretations and your other sample edits are saved together. The workbench never asks about
 doses such as `_50, _100`, time points such as `day 2`, `Week 2` or `30 min 1`,
 plates, runs or dates, a name without a sibling, or names that already end in `.N`.
 
-Suggestions read from such unusual spellings are marked **check**, and the status
-line asks you to look at them. Correct anything that is wrong, then choose
-**Confirm suggestions** or save the mapping. Saving a row counts as confirming it.
+The main sample check groups biological samples by treatment, concentration and
+time point. The shared sample-name context appears once above the table; expand
+**Samples** to see the original names. Editing a treatment or concentration applies
+to every member of that row. A missing usable Ct is shown in **Check** and never
+filled in automatically. Sample counts describe identities in the file; they do
+not prove biological independence or guarantee complete measurements.
 
-The mapping table can be searched, filtered by run and edited in bulk for selected
-rows. Edits remain a draft until you choose **Save sample mapping**.
+Expand **Individual samples & optional fields** for individual corrections, sample
+roles, cell lines, time points, replicate labels and biological-unit IDs. Search
+and filter by run, select samples, then use the bulk tools that appear. Edits and
+name-interpretation answers remain a draft until **Save and continue** succeeds.
+A failed save keeps the edits available to retry. **Discard edits** restores the
+saved assignments.
 
 - Mappings are stored per run and sample, so the same label on two runs can have a
   different day, unit or biological identity.
@@ -264,18 +275,66 @@ calculation, condition summaries and statistical tests. Check the inferred roles
 correct any misclassification. A technical control cannot be a biological baseline
 unless you change its role.
 
-**Design.** Record the time origin, time unit and study design explicitly. The
+**Design.** Under **Advanced settings** in **Choose comparisons**, record the time
+origin, time unit, experimental unit and study design explicitly. These choices
+are saved with **Save and continue**. The
 time-axis title can be edited, for example to "Days after transfection" or another
 time origin.
 
 ## 4. Normalization
 
-In **Normalization**, select the run, one or more reference genes and the baseline
-biological samples. Common reference genes (for example GAPDH, ACTB, RPL32, TBP,
-C1ORF43 and 18S rRNA) are preselected, also when the target name carries a
-primer-set number such as "GAPDH 1"; choose the references your protocol specifies. The setup summary lists anything still missing, and
-**Calculate expression** becomes available when the setup is complete. Errors are
-shown next to the setup controls.
+In **Choose comparisons**, select the instrument run if there is more than one,
+choose the comparison-control group, and confirm the visible reference genes.
+Common reference genes (for example GAPDH, ACTB, RPL32, TBP, C1ORF43 and 18S rRNA)
+are suggested, including names with primer-set numbers such as “GAPDH 1”. Use the
+references specified in your protocol.
+
+Each reference choice shows how many included samples have no usable Ct for that
+gene. Name-based suggestions do not validate reference-gene stability. Every
+selected reference must have a detected, non-excluded value in **every selected
+comparison control**. Missing reference values in a control block continuation
+and calculation; the preview identifies the affected control names and genes.
+It lists missing measurements in treatments separately: those treatments remain
+incomplete without preventing other complete treatments from being calculated.
+The app never silently drops a reference gene or a failed comparison control.
+
+**Compare treatments with** provides one choice per treatment group across doses.
+Day-0 samples, or scrambled samples when there is no day 0, are suggested when
+recognized. Check that the suggestion represents the intended experimental control.
+Use **Choose individual comparison controls** for a custom selection. QC /
+no-template controls are kept separate and cannot be comparison controls.
+
+**Concentration-matched controls.** Explicit molar units in sample names (for
+example `50nM`, `150 nM` or `0.05 µM`) are read into **Concentration (nM)** in
+**Check samples**. Correct a dose for a group or an individual sample there. Bare
+numbers without units are not guessed as concentrations.
+
+The **Comparison preview** shows the treatments and selected controls for each
+dose, with sample counts and missing-measurement warnings. When concentration
+data are present, every included biological sample needs a concentration and
+selected controls at that same concentration. SCN1A at 50 nM uses only the
+selected scrambled controls at 50 nM; 150 and 200 nM have their own baselines.
+Missing doses or unmatched controls block continuation until corrected or the
+affected samples are excluded with reasons under **Advanced settings**.
+
+**Save and continue** saves the comparison choices in the experiment without
+calculating results. They are restored when the experiment is reopened, as long
+as its sample mapping, QC and design revision has not changed. The final
+**Review & calculate** screen shows the genes, references, statistics method and
+control counts for each dose. **Calculate expression** explicitly creates a new
+saved result; previous calculations remain in History.
+
+Statistical tests, design confirmations, the fold-change threshold and sample
+exclusions are under **Advanced settings**. Descriptive results are the default.
+Welch tests require a saved independent-group design and explicit confirmation of
+the assumptions; a sample-name suffix cannot establish independence.
+
+Condition summaries, figures and Welch comparisons keep doses separate, including
+when their condition or series labels are otherwise identical. Holm correction
+still covers the complete declared family across concentrations and target genes.
+Exports retain each sample's concentration and the controls actually used. Older
+saved results that used a shared baseline across doses are marked out of date;
+recalculating creates a new version and leaves the historical calculation intact.
 
 By default every non-reference gene in the run is calculated. Clear that option to
 analyze a single target gene. Each target with a valid result is saved as its own
@@ -307,8 +366,9 @@ counts.
   LAD081 Excel workbook.
 - Every selected reference gene must be present for a sample to receive a
   normalized result.
-- The baseline is the mean ΔCt of all selected baseline biological samples. This
-  differs from normalizing to a single baseline sample.
+- The baseline is the mean ΔCt of the selected baseline biological samples at the
+  same concentration, or all selected baseline samples when the experiment has no
+  concentration data. This differs from normalizing to a single baseline sample.
 - Measurements from different runs are never combined, and biological replicates
   are not pooled automatically. Plates are only analyzed together when you combine
   them into one run, and a sample's wells are never pooled across plates.
@@ -336,11 +396,12 @@ experiment?** in two cases:
   as many as the other genes.
 
 The question lists its reasons, and nothing changes until you answer. The
-**Experiment type** switch at the top of **Set up analysis** changes the answer at any
-time. Saved expression results are kept.
+**Experiment type** switch under **Experiment settings & plate assignments**
+in **Check samples** changes the answer at any time. Saved expression results are kept.
 
-**Setup.** A stability experiment needs the plate layout and **Samples & design**, but
-not **Normalization**. **Show stability results** opens the dashboard. Name the samples
+**Setup.** A stability experiment uses **Check samples** and any needed plate
+corrections, followed by **Review & calculate**. It skips comparison controls and
+fold-change normalization. **Show stability results** opens the dashboard. Name the samples
 with their conditions as usual, for example `AF22 day 7.1`. Numbered samples are
 compared as one group, **All samples**, until you name them.
 
@@ -449,8 +510,7 @@ name. Three views show the same wells:
   display order and do not reconstruct the original culture layout; the cell drawings
   are decorative. Controls and wells without a sample name are listed below.
 
-**Change samples** opens **Plate layout**; **Change conditions** opens **Samples &
-design**. Import notes are collected at the bottom, with repeated notes counted once.
+**Change samples** opens **Plate layout**; **Change conditions** opens **Check samples**. Import notes are collected at the bottom, with repeated notes counted once.
 
 **Status line.** A single status line at the top lists what needs attention. The
 most urgent item comes first, with the action that resolves it, for example

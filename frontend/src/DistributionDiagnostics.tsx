@@ -1,3 +1,4 @@
+import {analysisStale} from './concentrations'
 import {useId} from 'react'
 import type {AnalysisResult} from './types'
 import type {GroupResult} from './StatisticsPanel'
@@ -30,10 +31,10 @@ export function DistributionDiagnostics({analyses,currentRevision,runName}:{anal
    const allSmall=groups.length>0&&groups.every(group=>group.n<3)
    const prefix=sharedPrefix(groups.map(group=>group.condition)).replace(/[^_]*$/,'')
    return <details key={analysis.analysis_id??`${analysis.run_id}:${analysis.target_assay}`} open>
-    <summary>{analysis.target_assay} · {runName(analysis.run_id)}{analysis.context_revision!==currentRevision?' · out of date':''}</summary>
+    <summary>{analysis.target_assay} · {runName(analysis.run_id)}{analysisStale(analysis,currentRevision)?' · out of date':''}</summary>
     {allSmall&&<p className="diagnostic-unavailable">Every condition has fewer than three biological observations, so normality cannot be assessed.</p>}
     {!analysis.statistics?<p>No group diagnostics were saved.</p>:<div className="diagnostic-grid">{groups.map(group=><GroupDiagnostic key={group.condition} group={group} analysis={analysis} label={withoutPrefix(group.condition,prefix)} sharedSmallN={allSmall}/>)}</div>}
-    <button className="quiet-button" onClick={()=>save(JSON.stringify({analysis_id:analysis.analysis_id,run_id:analysis.run_id,target_assay:analysis.target_assay,context_revision:analysis.context_revision,historical:analysis.context_revision!==currentRevision,statistics:analysis.statistics},null,2),'application/json',`${analysis.target_assay}-diagnostics.json`)}>Download diagnostic data</button>
+    <button className="quiet-button" onClick={()=>save(JSON.stringify({analysis_id:analysis.analysis_id,run_id:analysis.run_id,target_assay:analysis.target_assay,context_revision:analysis.context_revision,historical:analysisStale(analysis,currentRevision),statistics:analysis.statistics},null,2),'application/json',`${analysis.target_assay}-diagnostics.json`)}>Download diagnostic data</button>
     <details className="diagnostic-methods"><summary>Method &amp; analysis details</summary><p>Technical wells are averaged within each biological sample. A large normality p-value does not establish normality. With small biological n, plots and tests have limited diagnostic power. These plots never enable inference or change the study design automatically.</p><p className="diagnostic-provenance">Analysis {analysis.analysis_id??'legacy'} · {analysis.statistics?.software??'software not recorded'}</p></details>
    </details>
   })}

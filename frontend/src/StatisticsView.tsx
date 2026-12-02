@@ -1,3 +1,4 @@
+import {analysisStale} from './concentrations'
 import type {AnalysisResult,Run} from './types'
 import {coherentAnalyses} from './plotData'
 import {StatisticsExplanation,StatisticsResults} from './StatisticsPanel'
@@ -15,7 +16,7 @@ export function StatisticsView({analyses,runs,selected,onSelect,currentRevision}
  return <section className="statistics-view">
   <div className="statistics-picker"><label>Run<select aria-label="Statistics run" value={current?.run_id??''} onChange={e=>pick(e.target.value,current?.target_assay??'')} disabled={!available.length}>{runIds.map(id=><option key={id} value={id}>{runName(id)}</option>)}</select></label>
    <label>Gene<select aria-label="Statistics gene" value={current?.target_assay??''} onChange={e=>pick(current!.run_id,e.target.value)} disabled={!available.length}>{genes.map(gene=><option key={gene}>{gene}</option>)}</select></label>
-   {current&&current.context_revision!==currentRevision&&<p className="stale-note">These statistics are out of date. Recalculate before interpreting them.</p>}</div>
+   {current&&analysisStale(current,currentRevision)&&<p className="stale-note">These statistics are out of date. Recalculate before interpreting them.</p>}</div>
   {!current?<p>Calculate expression to see statistics.</p>:<><StatisticsResults result={current.statistics}/><DistributionDiagnostics analyses={[current]} currentRevision={currentRevision} runName={runName}/></>}
   <StatisticsExplanation/>
  </section>

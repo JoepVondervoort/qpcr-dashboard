@@ -5,6 +5,7 @@ from statistics import mean, stdev
 import math
 
 from .baseline import resolve_baseline
+from .concentrations import baseline_partitions, concentration_label, with_concentration
 from .statistics import summarize_groups
 from .sample_roles import is_technical_control
 from .review import measurement_id
@@ -170,14 +171,27 @@ def summarize_results(
         }
 
     steps_by_sample = {sample: sample_steps(sample) for sample in dict.fromkeys([*all_samples, *baselines])}
-    baseline = resolve_baseline(target_assay, baselines, steps_by_sample, all_samples, sample_metadata)
-    baseline_delta_ct = mean(steps_by_sample[sample]["delta_ct"] for sample in baseline.samples)
-    baseline_label = "; ".join(baseline.samples)
+    concentrations, partitions = baseline_partitions(all_samples, baselines, sample_metadata)
+    matched = next(iter(partitions)) is not None
+    resolved = {dose: resolve_baseline(target_assay, controls, steps_by_sample,
+                [s for s in all_samples if not matched or concentrations[s] == dose], sample_metadata)
+                for dose, controls in partitions.items()}
+    baseline_values = {dose: mean(steps_by_sample[s]["delta_ct"] for s in baseline.samples) for dose, baseline in resolved.items()}
+    effective = list(dict.fromkeys(s for baseline in resolved.values() for s in baseline.samples))
+    before = set().union(*(baseline.before for baseline in resolved.values()))
+    notes = [f"{concentration_label(dose)}: {baseline.note}" if matched else baseline.note
+             for dose, baseline in resolved.items() if baseline.note]
+    if matched:
+        notes.insert(0, "Each sample is compared with baseline controls at the same concentration; doses are not pooled.")
 
     rows: list[dict[str, Any]] = []
     for sample in all_samples:
         steps = steps_by_sample[sample]
         delta_ct = steps["delta_ct"]
+        dose = concentrations[sample] if matched else None
+        baseline = resolved[dose]
+        baseline_delta_ct = baseline_values[dose]
+        baseline_label = "; ".join(baseline.samples)
         before_baseline = sample in baseline.before
         ddct = (
             delta_ct - baseline_delta_ct
@@ -194,6 +208,8 @@ def summarize_results(
                 "reference_assays": reference_assays,
                 **steps,
                 "baseline_sample": baseline_label,
+                "baseline_samples": baseline.samples,
+                "concentration_nm": concentrations[sample],
                 "baseline_delta_ct": baseline_delta_ct,
                 "delta_delta_ct": ddct,
                 "fold_change": 2 ** (-ddct) if ddct is not None else None,
@@ -202,15 +218,20 @@ def summarize_results(
             }
         )
 
-    biological_groups = {s: g for s, g in (sample_groups or {}).items() if s not in technical and s not in excluded}
+    biological_groups = {s: with_concentration(g, concentrations[s]) if matched and g.strip() else g
+                         for s, g in (sample_groups or {}).items() if s not in technical and s not in excluded}
     # Time points before a later baseline keep their condition in the saved setup but have no fold change to test.
-    tested_groups = {s: g for s, g in biological_groups.items() if s not in baseline.before}
-    statistics = summarize_groups(rows, tested_groups, baseline.samples, hit_threshold, statistics_method, assumptions_confirmed)
+    tested_groups = {s: g for s, g in biological_groups.items() if s not in before}
+    statistics = summarize_groups(rows, tested_groups, effective, hit_threshold, statistics_method, assumptions_confirmed)
     return {
-        "method_version": "3.1",
+        "method_version": "3.2",
+        "baseline_matching": "concentration" if matched else "shared",
+        "baseline_groups": [{"concentration_nm": dose, "baseline_samples": partitions[dose],
+                             "effective_baseline_samples": baseline.samples, "baseline_delta_ct": baseline_values[dose],
+                             "baseline_note": baseline.note} for dose, baseline in resolved.items()],
         "baseline_samples": baselines,
-        "effective_baseline_samples": baseline.samples,
-        "baseline_note": baseline.note,
+        "effective_baseline_samples": effective,
+        "baseline_note": " ".join(notes) or None,
         "detection_notes": _detection_notes(all_samples, target_assay, reference_assays, counts),
         "sample_groups": biological_groups,
         "excluded_samples": sorted(excluded),
@@ -222,8 +243,8 @@ def summarize_results(
         "run_id": run_id,
         "target_assay": target_assay,
         "reference_assays": reference_assays,
-        "baseline_sample": baseline_label,
-        "baseline_delta_ct": baseline_delta_ct,
+        "baseline_sample": "; ".join(effective),
+        "baseline_delta_ct": next(iter(baseline_values.values())) if len(baseline_values) == 1 else None,
         "reference_method": "Arithmetic mean of reference-assay Ct means",
         "excluded_measurement_count": sum(
             1

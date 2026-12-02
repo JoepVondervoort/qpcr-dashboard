@@ -3,13 +3,14 @@ import './App.css'
 import './workflow.css'
 import './theme.css'
 import './workspace.css'
+import './setup.css'
 import { ExperimentHighlights, ExperimentSummary, ExperimentTitle } from './ExperimentHeader'
 import { apiErrorMessage } from './apiErrors'
 
 import type { AnalysisResult, AnalysisType, Experiment, LayoutChange, Project, RawRecord, Run, SampleMetadata, ExperimentDesign, QualityChange, ExclusionPreview } from './types'
 import {ExperimentTypeChoice,ExperimentTypeQuestion} from './ExperimentType'
 import {DesignPanel} from './DesignPanel'
-import {sampleKey,sampleAnnotation,analysisGroup} from './plotData'
+import {sampleAnnotation,analysisGroup} from './plotData'
 import { Dashboard } from './Dashboard'
 import {ExperimentLibrary} from './ExperimentLibrary'
 import {SampleMappingPanel} from './SampleMappingPanel'
@@ -26,11 +27,13 @@ import {useWindowFileDrop} from './fileDrop'
 import {addFiles,fileKey,importReport,uploadRequests,type ImportFailure,type UploadMode,type UploadOutcome,type UploadRequest} from './uploads'
 import {AddPlatesPanel} from './AddPlatesPanel'
 import {experimentFiles,withoutExtension} from './plates'
+import {concentrationSetup} from './concentrations'
+import {readSetupDraft,setupSamples,suggestedBaselineSamples,type AnalysisSetupDraft} from './setupSamples'
 
 const API_ROOT = (import.meta.env.VITE_API_ROOT ?? '').replace(/\/$/, '')
 // Plate & samples comes first: what the workbench read, well by well, before any result built on it.
 const RESULT_TABS = [['plate', 'Plate & samples'], ['dashboard', 'Overview'], ['genes', 'All genes'], ['statistics', 'Statistics'], ['history', 'History']] as const
-const SETUP_STEPS = [['layout', 'Plate layout'], ['samples', 'Samples & design'], ['setup', 'Normalization']] as const
+const SETUP_STEPS = [['samples', 'Check samples'], ['setup', 'Choose comparisons'], ['review', 'Review & calculate']] as const
 const UNASSIGNED_SAMPLE = 'Unassigned sample'
 /** Wells that can enter a normalization: named, measured and not a technical control. */
 const analysable = (annotations: Record<string, SampleMetadata> | undefined) => (record: RawRecord) =>
@@ -85,7 +88,7 @@ function App() {
   const [mappingDirty,setMappingDirty]=useState(false)
   const [layoutDirty,setLayoutDirty]=useState(false)
   const [setupEdited,setSetupEdited]=useState(false)
-  const setupDrafts=useRef<Record<string,{analysisConfig:{targetAssay:string;referenceAssays:string[];baselineSample:string};baselineSamples:string[];excludedSamples:Record<string,string>;hitThreshold:number;statisticsMethod:string;assumptionsConfirmed:boolean}>>({})
+  const setupDrafts=useRef<Record<string,AnalysisSetupDraft>>({})
   const [analyseAll, setAnalyseAll] = useState(true)
   const [sampleGroups, setSampleGroups] = useState<Record<string, string>>({})
   const [excludedSamples, setExcludedSamples] = useState<Record<string, string>>({})
@@ -118,7 +121,7 @@ function App() {
     setTechnicalSamples(controls)
     const present = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([name]) => samples.includes(name)))
     const savedBaselines = (saved?.baseline_samples ?? (saved?.baseline_sample ? [saved.baseline_sample] : [])).filter(name => samples.includes(name))
-    setBaselineSamples(savedBaselines.length ? savedBaselines : samples.filter(name => sampleAnnotation(experiment.sample_instances,runId,name).timepoint === 0 || /day 0\.\d+$/i.test(name)))
+    setBaselineSamples(savedBaselines.length ? savedBaselines : suggestedBaselineSamples(setupSamples(experiment,experiment.sample_instances??{}).filter(row=>row.run===runId)))
     const suggestedGroups = Object.fromEntries(samples.map(name => [name, controls.includes(name) ? '' : analysisGroup(sampleAnnotation(experiment.sample_instances,runId,name))]))
     // Samples added to the run after its last analysis (a later plate) start from their suggested condition.
     setSampleGroups(saved?.sample_groups ? {...suggestedGroups, ...present(saved.sample_groups)} : suggestedGroups)
@@ -135,8 +138,10 @@ function App() {
           }
         : { targetAssay: '', referenceAssays: suggestReferences([...new Set(records.filter(analysable(experiment.sample_instances)).map(r => r.assay))].sort()), baselineSample: '' },
     )
-    const draft=setupDrafts.current[draftKey]
-    if(draft){setAnalysisConfig(draft.analysisConfig);setBaselineSamples(draft.baselineSamples);setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setStatisticsMethod(draft.statisticsMethod);setAssumptionsConfirmed(draft.assumptionsConfirmed);setSetupEdited(true)}
+    setAnalyseAll(!saved||Boolean(saved.batch_id))
+    const memoryDraft=setupDrafts.current[draftKey]
+    const draft=(memoryDraft?.context_revision===experiment.context_revision?memoryDraft:null)??(!restore?readSetupDraft(experiment,runId):null)
+    if(draft){setAnalysisConfig(draft.analysisConfig);setBaselineSamples(draft.baselineSamples);setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setStatisticsMethod(draft.statisticsMethod);setAssumptionsConfirmed(draft.assumptionsConfirmed);setAnalyseAll(draft.analyseAll??true);setSetupEdited(true)}
   },[])
 
   useEffect(()=>{
@@ -175,7 +180,7 @@ function App() {
     : []
   const assayOptions = [...new Set(runRecords.filter(analysable(sampleInstances)).map((record) => record.assay).filter(Boolean))].sort()
   const sampleOptions = [...new Set(runRecords.map((record) => record.sample).filter(sample => sample && sample !== UNASSIGNED_SAMPLE))].sort()
-  const inSetup = activeTab === 'layout' || activeTab === 'samples' || activeTab === 'setup'
+  const inSetup = activeTab === 'layout' || activeTab === 'samples' || activeTab === 'setup' || activeTab === 'review'
   const layoutChecks = selectedExperiment?.layout_checks ?? []
   // Nothing to normalize until the scientist says which sample is in which well.
   const layoutNeeded = layoutChecks.some(check => check.blocking) || (layoutChecks.length > 0 && !assayOptions.length)
@@ -185,6 +190,7 @@ function App() {
   const stability = analysisType?.type === 'reference_stability'
   const typeQuestion = Boolean(analysisType?.suggestion && !analysisType.confirmed)
   const setupSteps = stability ? SETUP_STEPS.filter(([step]) => step !== 'setup') : SETUP_STEPS
+  const setupIndex=setupSteps.findIndex(([step])=>step===(activeTab==='layout'?'samples':activeTab))
 
   useEffect(() => {
     void loadProjects()
@@ -230,8 +236,8 @@ function App() {
   }, [selectedProjectId, activeExperimentId, configureRun])
 
   async function checkBackend() {
-    await apiFetch<{ paths?: Record<string, unknown>; components?: { schemas?: { AnalysisRequest?: { properties?: Record<string, unknown> } } } }>('/openapi.json')
-      .then(schema => setBackendIssue(schema.components?.schemas?.AnalysisRequest?.properties?.baseline_samples && schema.paths?.['/api/projects/{project_id}/experiments/{experiment_id}/quality-review']
+    await apiFetch<{ paths?: Record<string, unknown>; components?: { schemas?: { AnalysisRequest?: { properties?: Record<string, unknown> }; SampleAnnotation?: { properties?: Record<string, unknown> } } } }>('/openapi.json')
+      .then(schema => setBackendIssue(schema.components?.schemas?.AnalysisRequest?.properties?.baseline_samples && schema.components?.schemas?.SampleAnnotation?.properties?.concentration_nm && schema.paths?.['/api/projects/{project_id}/experiments/{experiment_id}/quality-review'] && schema.paths?.['/api/projects/{project_id}/experiments/{experiment_id}/analysis-setup']
         ? ''
         : 'The running qPCR backend is outdated. Restart the backend with the current code, then refresh this page.'))
       .catch(() => setBackendIssue('Cannot check the backend connection. Start the qPCR backend, then refresh this page.'))
@@ -373,7 +379,7 @@ function App() {
     if(openExperiment.current!==experimentId)return
     applyExperiment(value)
     // Keep unsaved setup edits, as switching runs does.
-    if(selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([experimentId,selectedRunId])]={analysisConfig,baselineSamples,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed}
+    if(selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([experimentId,selectedRunId])]={analysisConfig,baselineSamples,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision}
     configureRun(value,combineInto||selectedRunId||value.parsed_summary?.runs?.[0]?.id||'',versions)
     setStatus(`Added ${files.map(file=>file.name).join(', ')}${combineInto?' to the combined run':' as a separate run'}. ${versions.length?'Recalculate results to include the new plate.':'Set up the analysis when you are ready.'}`)
   }
@@ -390,7 +396,7 @@ function App() {
     applyExperiment(value);void loadProjects()
     // Sample names changed: suggestions for groups, baselines and references start again from the new names.
     configureRun(value,selectedRunId||change.run_id,versions,true)
-    setStatus(change.wells?'Plate layout saved. Check conditions and replicates under Samples & design, then recalculate.':'Replicates confirmed.')
+    setStatus(change.wells?'Plate layout saved. Check conditions and replicates in Check samples, then recalculate.':'Replicates confirmed.')
   }
   /** Numbers the samples of plates whose export names none, as the workbench proposes; Undo gives the wells back their names. */
   async function changeNumbering(undo:boolean) {
@@ -419,7 +425,7 @@ function App() {
       const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analysis-type`,{method:'PUT',body:JSON.stringify({type,stability_genes})})
       applyExperiment(value);void loadProjects()
       if(genes===undefined){
-        if(type==='reference_stability'&&activeTab==='setup')setActiveTab('samples')
+        if(type==='reference_stability'&&(activeTab==='setup'||activeTab==='review'))setActiveTab('samples')
         setStatus(type==='reference_stability'?'Analysed as a reference-gene stability experiment: raw Ct per gene and condition, no fold change.':'Analysed as a gene expression experiment: set up normalization to calculate fold changes.')
       }
     } finally {setTypeBusy(false)}
@@ -432,8 +438,9 @@ function App() {
     setStatus('Experiment renamed. The uploaded file name is kept as provenance.')
   }
   async function saveDesign(design:ExperimentDesign) {
-    applyExperiment(await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/design`,{method:'PATCH',body:JSON.stringify(design)}));void loadProjects()
-    setDesignDraft(null)
+    const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/design`,{method:'PATCH',body:JSON.stringify(design)})
+    applyExperiment(value);void loadProjects();setDesignDraft(null)
+    return value
   }
   async function saveQuality(change:QualityChange) {
     applyExperiment(await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/quality-review`,{method:'PATCH',body:JSON.stringify(change)}));void loadProjects()
@@ -510,7 +517,7 @@ function App() {
 
   function selectRun(runId: string) {
     if (runId === selectedRunId) return
-    if(selectedExperiment&&selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([selectedExperiment.id,selectedRunId])]={analysisConfig,baselineSamples,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed}
+    if(selectedExperiment&&selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([selectedExperiment.id,selectedRunId])]={analysisConfig,baselineSamples,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision}
     if (selectedExperiment) configureRun(selectedExperiment, runId, versions)
   }
 
@@ -519,11 +526,23 @@ function App() {
     setAnalysisError('')
     change()
   }
-  function changeRole(sample: string, technical: boolean) {
-    setTechnicalSamples(current => technical ? [...current, sample] : current.filter(s => s !== sample))
-    if (technical) { setBaselineSamples(current => current.filter(s => s !== sample)); setSampleGroups(current => ({...current, [sample]: ''})) }
-    setAnalysisError('')
-    void saveAnnotations({[sampleKey(selectedRunId,sample)]:{...sampleAnnotation(sampleInstances,selectedRunId,sample),role:technical?'technical_control':'biological'}}).catch(error=>setStatus(error instanceof Error?error.message:'Could not save role.'))
+  function openSetupStep(step:string) {
+    setActiveTab(step)
+    requestAnimationFrame(()=>document.querySelector('.setup-flow')?.scrollIntoView({behavior:'smooth',block:'start'}))
+  }
+  async function continueComparisons() {
+    if(comparisonIssues.length)throw new Error(comparisonIssues.join(' '))
+    const revision=designDraft?(await saveDesign(designDraft)).context_revision:selectedExperiment?.context_revision
+    const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analysis-setup`,{method:'PUT',body:JSON.stringify({
+      target_assay:analysisConfig.targetAssay,reference_assays:analysisConfig.referenceAssays,baseline_samples:baselineSamples,
+      run_id:selectedRunId,sample_groups:sampleGroups,excluded_samples:Object.keys(excludedSamples),exclusion_reasons:excludedSamples,
+      technical_control_samples:technicalSamples,hit_threshold:hitThreshold,statistics_method:statisticsMethod,
+      assumptions_confirmed:assumptionsConfirmed,analyse_all:analyseAll,context_revision:revision,
+    })})
+    applyExperiment(value)
+    const draft=value.analysis_setup_drafts?.[selectedRunId]
+    if(draft)setupDrafts.current[JSON.stringify([activeExperimentId,selectedRunId])]=draft
+    openSetupStep('review')
   }
 
   const setupIssues: string[] = backendIssue ? [backendIssue] : []
@@ -531,8 +550,7 @@ function App() {
   if (runLayoutBlock) setupIssues.push(`Finish the plate layout first. ${runLayoutBlock.message}`)
   if (layoutDirty) setupIssues.push('Save or discard the plate layout changes.')
   if (selectedRun && !runLayoutBlock && !assayOptions.length) setupIssues.push('No gene has a named sample in this run yet. Name the samples under Plate layout.')
-  if(designDraft)setupIssues.push('Save or discard experimental-design edits in Samples & design.')
-  if(mappingDirty)setupIssues.push('Save or discard sample-mapping edits in Samples & design.')
+  if(mappingDirty)setupIssues.push('Save your sample assignments in Check samples before continuing.')
   if (!selectedRun) setupIssues.push('Select an instrument run.')
   if (!analyseAll && !analysisConfig.targetAssay) setupIssues.push('Select a target gene.')
   if (analyseAll && assayOptions.every(a => analysisConfig.referenceAssays.includes(a))) setupIssues.push('Leave at least one gene outside the references.')
@@ -540,10 +558,19 @@ function App() {
   if (!baselineSamples.length) setupIssues.push('Choose at least one baseline sample.')
   if (baselineSamples.some(sample => technicalSamples.includes(sample))) setupIssues.push('Technical controls cannot be baseline samples.')
   if (baselineSamples.some(sample => Object.hasOwn(excludedSamples, sample))) setupIssues.push('A baseline sample is excluded: restore it or untick it as a baseline.')
+  setupIssues.push(...concentrationSetup(sampleOptions.filter(sample=>!technicalSamples.includes(sample)&&!Object.hasOwn(excludedSamples,sample)),baselineSamples,sample=>sampleAnnotation(sampleInstances,selectedRunId,sample)).issues)
   if (!analyseAll && analysisConfig.referenceAssays.includes(analysisConfig.targetAssay)) setupIssues.push('Target and reference genes must be different.')
   if (!Number.isFinite(hitThreshold) || hitThreshold <= 0) setupIssues.push('Enter a positive fold-change threshold.')
-  if (statisticsMethod === 'welch' && (!selectedExperiment?.experiment_design?.confirmed||selectedExperiment.experiment_design.design_type!=='independent')) setupIssues.push('Confirm an independent-group design in Samples & design before using Welch tests.')
-  if (statisticsMethod === 'welch' && !assumptionsConfirmed) setupIssues.push('Confirm the independent-group test assumptions or use descriptive mode.')
+  const designIssues=(design:ExperimentDesign|undefined)=>{
+    const issues:string[]=[]
+    if((design?.confirmed||statisticsMethod==='welch')&&(!design?.time_origin.trim()||!design?.experimental_unit.trim()||design?.design_type==='unknown'))issues.push('Complete the time origin, experimental unit and study design under Advanced settings.')
+    if(statisticsMethod==='welch'&&(!design?.confirmed||design.design_type!=='independent'))issues.push('Confirm an independent-group design under Advanced settings before requesting Welch tests.')
+    if(statisticsMethod==='welch'&&!assumptionsConfirmed)issues.push('Confirm the independent-group test assumptions or use descriptive results.')
+    return issues
+  }
+  const comparisonIssues=[...setupIssues,...designIssues(designDraft??selectedExperiment?.experiment_design)]
+  setupIssues.push(...designIssues(selectedExperiment?.experiment_design))
+  if(designDraft)setupIssues.push('Use Save and continue in Choose comparisons to save the experimental design.')
 
   const savedSetup=versions.find(v=>v.result.run_id===selectedRunId)?.result
   const sorted=(values:string[])=>JSON.stringify([...values].sort())
@@ -599,24 +626,24 @@ function App() {
               <ExperimentHighlights experiment={selectedExperiment}/>
               {loaded&&<AddPlatesPanel key={`plates:${selectedExperiment.id}`} runs={runs} onAdd={addPlates}/>}
             </div></details>
-            <button className={inSetup?'setup-toggle':'setup-toggle quiet-button'} aria-pressed={inSetup} onClick={()=>setActiveTab(layoutNeeded?'layout':hasResults&&!stability?'setup':'samples')}>Set up analysis</button>
+            <button className="setup-toggle quiet-button" disabled={inSetup&&(mappingDirty||layoutDirty||Boolean(designDraft))} title={inSetup&&(mappingDirty||layoutDirty||designDraft)?'Save and continue, or discard your unsaved edits first.':undefined} onClick={()=>setActiveTab(inSetup?'dashboard':'samples')}>{inSetup?'Back to results':'Set up analysis'}</button>
           </div>}
         </header>
         {status&&<div className="status-bar" role="status" aria-live="polite"><span>{status}</span><button className="icon-button" aria-label="Dismiss update" onClick={()=>setStatus('')}>×</button></div>}
         {backendIssue && <p className="analysis-error" role="alert">{backendIssue}</p>}
         {selectedExperiment&&!loaded&&<p role="status">Loading experiment…</p>}
-        <nav className="view-tabs" aria-label="Result views">
+        {!inSetup&&<nav className="view-tabs" aria-label="Result views">
           {RESULT_TABS.map(([tab,label]) => <button key={tab} aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}>{label}</button>)}
-        </nav>
+        </nav>}
         {loaded&&!inSetup&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
         {loaded&&!inSetup&&<NumberSamplesStep suggestions={layoutSuggestions} problem={selectedExperiment?.numbering_problem??null} busy={numberingBusy} onNumber={()=>void changeNumbering(false)} onLayout={()=>setActiveTab('layout')}/>}
         {loaded&&!inSetup&&<NumberedSamplesNotice layouts={selectedExperiment?.auto_layouts??[]} busy={numberingBusy} onRename={()=>setActiveTab('layout')} onUndo={()=>void changeNumbering(true)} onAnswer={answerLate}/>}
         {loaded&&!inSetup&&layoutNeeded&&!layoutSuggestions.length&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Name the samples on the plate</h3><p>The instrument export does not say which sample is in which well: {layoutChecks.find(check=>check.blocking)?.message??layoutChecks[0]?.message} Fill the wells from a list, paste your plate layout from Excel, or name selected wells.</p></div><button onClick={()=>setActiveTab('layout')}>Set up plate layout</button></section>}
-        {loaded&&!inSetup&&activeTab!=='genes'&&!hasResults&&!layoutNeeded&&!stability&&!typeQuestion&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Set up normalized expression</h3><p>Raw Ct values are imported, but fold changes have not been calculated in this workspace. Check the sample conditions and time points, then choose reference genes and baseline samples in Normalization. Calculate each run separately.</p></div><button onClick={()=>setActiveTab('samples')}>Start setup</button></section>}
+        {loaded&&!inSetup&&activeTab!=='genes'&&!hasResults&&!layoutNeeded&&!stability&&!typeQuestion&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Set up normalized expression</h3><p>Raw Ct values are imported, but fold changes have not been calculated in this workspace. Check the sample conditions and time points, then choose reference genes and comparison controls. Calculate each run separately.</p></div><button onClick={()=>setActiveTab('samples')}>Start setup</button></section>}
         {selectedExperiment && loaded && <div hidden={activeTab !== 'dashboard'&&activeTab !== 'genes'}>
           <Dashboard allGenes={activeTab==='genes'} key={selectedExperiment.id} experiment={selectedExperiment} versions={versions} currentResult={analysisResult}
             referenceAssays={analysisConfig.referenceAssays} annotations={sampleInstances} onQuality={saveQuality} onPreview={previewQuality} onRebuild={rebuildAnalyses} draftDirty={draftDirty}
-            onSetup={run=>{if(run)selectRun(run);setActiveTab(stability?'samples':'setup')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalResult(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
+            onSetup={run=>{if(run)selectRun(run);setActiveTab('samples')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalResult(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
         </div>}
         {selectedExperiment&&loaded&&activeTab==='plate'&&<PlateCheck key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onLayout={()=>setActiveTab('layout')} onSamples={()=>setActiveTab('samples')}/>}
         {activeTab === 'statistics' && <StatisticsView analyses={[...(analysisResult?[analysisResult]:[]),...versions.map(v=>v.result)]} runs={runs} selected={selectedStatistics??analysisResult} onSelect={setSelectedStatistics} currentRevision={selectedExperiment?.context_revision??0}/>}
@@ -624,29 +651,37 @@ function App() {
           latestCsv={analysisResult&&!historicalResult?{href:`${API_ROOT}${exportPath}/export.csv`,label:`Latest result CSV · ${analysisResult.target_assay}`}:undefined}
           onOpen={entry=>{selectRun(entry.result.run_id);setHistoricalResult(entry.result);setActiveTab('dashboard')}}/>}
         {selectedExperiment && loaded && inSetup && <section className="setup-flow" aria-label="Set up analysis">
-          <ExperimentTypeChoice state={analysisType} busy={typeBusy} onChange={answerType}/>
-          <ol className="stepper">{setupSteps.map(([step,label],index)=><li key={step}><button aria-label={label} aria-current={activeTab===step?'step':undefined} onClick={()=>setActiveTab(step)}><span aria-hidden="true">{index+1}</span>{label}</button></li>)}</ol>
-          <div hidden={activeTab!=='layout'} className="setup-step">
+          <ol className="stepper">{setupSteps.map(([step,label],index)=><li key={step}><button aria-label={label} aria-current={activeTab===step||activeTab==='layout'&&step==='samples'?'step':undefined} disabled={index>setupIndex||layoutDirty||mappingDirty&&step!=='samples'||Boolean(designDraft)&&step!=='setup'} onClick={()=>openSetupStep(step)}><span aria-hidden="true">{index+1}</span>{label}</button></li>)}</ol>
+          {activeTab==='layout'&&<div className="setup-step">
+            <h3>Check plate assignments</h3>
             <PlateLayoutPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onSave={saveLayout} onDirty={setLayoutDirty}/>
-            <div className="setup-nav"><button disabled={layoutDirty} title={layoutDirty?'Save or discard the plate layout changes first.':undefined} onClick={()=>setActiveTab('samples')}>Next: samples &amp; design →</button></div>
-          </div>
+            <div className="setup-nav"><button disabled={layoutDirty} title={layoutDirty?'Save or discard the layout changes first.':undefined} onClick={()=>openSetupStep('samples')}>Return to sample check</button></div>
+          </div>}
           <div hidden={activeTab!=='samples'} className="samples-workspace setup-step">
-            <p className="setup-intro">Check that each sample has the right condition, time point and role. Suggestions come from sample names; your protocol decides.</p>
-            <DesignPanel value={selectedExperiment.experiment_design} onSave={saveDesign} draft={designDraft} onDraftChange={setDesignDraft}/>
-            <SampleMappingPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} onSave={saveAnnotations} onDirty={setMappingDirty}/>
-            <div className="setup-nav">{stability?<button onClick={()=>setActiveTab('dashboard')}>Show stability results →</button>:<button onClick={()=>setActiveTab('setup')}>Next: normalization →</button>}</div>
+            {typeQuestion&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
+            <SampleMappingPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} onSave={saveAnnotations} onDirty={setMappingDirty}
+              layoutIssue={layoutNeeded?layoutChecks.find(check=>check.blocking)?.message??'Check the plate assignments before continuing.':undefined}
+              onLayout={()=>openSetupStep('layout')} onContinue={()=>openSetupStep(stability?'review':'setup')}>
+            <details className="setup-advanced experiment-setup-options"><summary>Experiment settings &amp; plate assignments</summary>
+              <ExperimentTypeChoice state={analysisType} busy={typeBusy} onChange={answerType}/>
+              <p>Plate assignments are read from your file. Open the editor to check or correct them.</p><button className="quiet-button" disabled={mappingDirty} onClick={()=>openSetupStep('layout')}>View or correct plate assignments</button>
+            </details>
+            </SampleMappingPanel>
           </div>
-          {activeTab==='setup'&&!stability&&<NormalizationStep experiment={selectedExperiment} runs={runs} selectedRunId={selectedRunId} onSelectRun={selectRun}
-            assayOptions={assayOptions} sampleOptions={sampleOptions} analyseAll={analyseAll} onAnalyseAll={setAnalyseAll} config={analysisConfig}
+          {(activeTab==='setup'||activeTab==='review')&&!stability&&<NormalizationStep mode={activeTab==='review'?'review':'comparisons'} experiment={selectedExperiment} runs={runs} selectedRunId={selectedRunId} onSelectRun={selectRun}
+            assayOptions={assayOptions} sampleOptions={sampleOptions} analyseAll={analyseAll} onAnalyseAll={value=>editSetup(()=>setAnalyseAll(value))} config={analysisConfig}
             onTarget={target=>editSetup(()=>setAnalysisConfig(current=>({...current,targetAssay:target,referenceAssays:current.referenceAssays.filter(a=>a!==target)})))}
             onReference={(assay,checked)=>editSetup(()=>setAnalysisConfig(current=>({...current,referenceAssays:checked?[...current.referenceAssays,assay]:current.referenceAssays.filter(a=>a!==assay)})))}
-            baselineSamples={baselineSamples} onBaseline={(sample,checked)=>editSetup(()=>setBaselineSamples(current=>checked?[...current,sample]:current.filter(s=>s!==sample)))}
-            technicalSamples={technicalSamples} onRole={changeRole} sampleGroups={sampleGroups} excludedSamples={excludedSamples}
-            onExclusion={(sample,reason)=>editSetup(()=>setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest}))}
+            baselineSamples={baselineSamples} onBaseline={(sample,checked)=>editSetup(()=>setBaselineSamples(current=>checked?[...current,sample]:current.filter(value=>value!==sample)))}
+            onBaselineSelection={samples=>editSetup(()=>setBaselineSamples(samples))}
+            technicalSamples={technicalSamples} sampleGroups={sampleGroups} excludedSamples={excludedSamples}
+            onExclusion={(sample,reason)=>editSetup(()=>{setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest});if(reason.trim())setBaselineSamples(current=>current.filter(value=>value!==sample))})}
             hitThreshold={hitThreshold} onThreshold={value=>editSetup(()=>setHitThreshold(value))} statisticsMethod={statisticsMethod} onMethod={method=>editSetup(()=>{setStatisticsMethod(method);setAssumptionsConfirmed(false)})}
             assumptionsConfirmed={assumptionsConfirmed} onAssumptions={value=>editSetup(()=>setAssumptionsConfirmed(value))}
-            issues={setupIssues} analysisError={analysisError} busy={busy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}
-            onRestore={()=>configureRun(selectedExperiment,selectedRunId,versions,true)} onExplainStatistics={()=>setActiveTab('statistics')}/>}
+            issues={setupIssues} continueIssues={comparisonIssues} analysisError={analysisError} busy={busy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}
+            onRestore={async()=>{const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analysis-setup?run_id=${encodeURIComponent(selectedRunId)}`,{method:'DELETE'});applyExperiment(value);setDesignDraft(null);configureRun(value,selectedRunId,versions,true)}} onBack={()=>openSetupStep(activeTab==='review'?'setup':'samples')} onContinue={continueComparisons}
+            design={designDraft??selectedExperiment.experiment_design} designEditor={<DesignPanel embedded value={selectedExperiment.experiment_design} onSave={async design=>{await saveDesign(design)}} draft={designDraft} onDraftChange={setDesignDraft}/>}/>}
+          {activeTab==='review'&&stability&&<section className="setup-review setup-step"><div className="setup-section-heading"><div><h3>Review your reference-gene experiment</h3><p>Compare the raw Ct and stability of the candidate reference genes across your sample groups. No fold-change normalization is used.</p></div></div><p>{sampleOptions.filter(sample=>!technicalSamples.includes(sample)).length} samples · {assayOptions.length} candidate genes in the selected run.</p><p>QC / no-template controls remain available for quality review.</p><footer className="setup-footer"><button className="text-button" onClick={()=>openSetupStep('samples')}>Back</button><button onClick={()=>setActiveTab('dashboard')}>Show stability results</button></footer></section>}
         </section>}
         </div>
       </main>

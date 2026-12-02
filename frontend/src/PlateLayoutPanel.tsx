@@ -101,7 +101,7 @@ export function PlateLayoutPanel({experiment,annotations,initialRun,onSave,onDir
      onName={name=>assign(Object.fromEntries(measured(selection).map(well=>[well,name.trim()])),`Named ${plural(measured(selection).length,'well')} “${name.trim()}”. Save to keep it.`)}
      onRestore={()=>assign(Object.fromEntries(measured(selection).map(well=>[well,''])),'The selected wells will use the instrument’s names again. Save to keep it.')}/>
     <div className="mapping-actions" data-dirty={changeCount>0}>
-     <button disabled={busy||!changeCount} onClick={()=>void save({wells:changes},`Plate layout saved: ${plural(changeCount,'well')} renamed. Check conditions and replicates under Samples & design.`)}>{busy?'Saving…':`Save layout${changeCount?` (${plural(changeCount,'well')})`:''}`}</button>
+     <button disabled={busy||!changeCount} onClick={()=>void save({wells:changes},`Plate layout saved: ${plural(changeCount,'well')} renamed. Check conditions and replicates in Check samples.`)}>{busy?'Saving…':`Save layout${changeCount?` (${plural(changeCount,'well')})`:''}`}</button>
      {changeCount>0&&<button className="quiet-button" onClick={()=>{setDraft({});setStatus('Layout changes discarded.')}}>Discard</button>}
      <p role="status">{status}</p>
     </div>

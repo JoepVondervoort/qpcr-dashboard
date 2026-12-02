@@ -1,3 +1,4 @@
+import {analysisStale} from './concentrations'
 import type {AnalysisResult} from './types'
 import type {Observation} from './plotData'
 export type Evidence={condition:string;run:string;n:number;controlN:number;p:number|null;status:'significant'|'not_significant'|'not_tested'|'historical';reason:string;partial:boolean;series?:string;category?:string;mark?:string}
@@ -9,7 +10,7 @@ export function resultEvidence(result:AnalysisResult,points:Observation[],revisi
   const shown=points.filter(point=>point.run===result.run_id&&complete.some(row=>row.sample===point.sample))
   if(!shown.length)return[]
   const partial=new Set(shown.map(point=>point.sample)).size!==complete.length||complete.length!==comparison.n
-  const historical=result.context_revision!==revision
+  const historical=analysisStale(result,revision)
   const eligible=stats.method==='welch'&&stats.design_confirmed&&result.experiment_design?.confirmed&&result.experiment_design.design_type==='independent'&&comparison.status==='tested'&&comparison.adjusted_p_value!=null&&Number.isFinite(comparison.adjusted_p_value)
   const p=eligible?comparison.adjusted_p_value:null
   const significant=p!=null&&p<stats.alpha

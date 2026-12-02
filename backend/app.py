@@ -18,12 +18,13 @@ from zipfile import BadZipFile
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from backend import APP_NAME, __version__
 from backend.qpcr_engine import import_qpcr_file, summarize_results
 from backend.qpcr_engine.sample_roles import is_technical_control
 from backend.qpcr_engine.sample_metadata import infer_sample_metadata, analysis_group
+from backend.qpcr_engine.concentrations import baseline_partitions, infer_concentration, mark_concentration_review, requires_concentration_review
 from backend.qpcr_engine.statistics import holm
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
@@ -125,6 +126,7 @@ init_db()
 class SampleAnnotation(BaseModel):
     cell_line: str | None = None
     confluency: str | None = None
+    concentration_nm: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     condition: str
     series: str
     timepoint: float | None = Field(default=None, allow_inf_nan=False)
@@ -132,6 +134,13 @@ class SampleAnnotation(BaseModel):
     replicate: str = ""
     biological_unit_id: str = ""
     role: Literal["biological", "technical_control"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def suggest_concentration(cls, value):
+        if isinstance(value, dict) and 'concentration_nm' not in value:
+            value = {**value, 'concentration_nm': infer_concentration(str(value.get('condition', '')))}
+        return value
 
 
 class ExperimentDesign(BaseModel):
@@ -191,6 +200,12 @@ class AnalysisRequest(BaseModel):
 class BatchAnalysisRequest(AnalysisRequest):
     target_assay: str = ""
     target_assays: list[str] = Field(min_length=1)
+
+
+class AnalysisSetupRequest(AnalysisRequest):
+    target_assay: str = ""
+    analyse_all: bool = True
+    context_revision: int | None = Field(default=None, ge=0)
 
 
 def resolved_sample_metadata(records: list[dict[str, Any]], overrides: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -298,7 +313,7 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
     legacy = read_json_column(experiment["analysis_result"])
     if not selected and legacy:
         selected[(legacy.get("run_id", ""), legacy.get("target_assay", ""))] = legacy
-    outdated = sum(result.get("context_revision") != metadata.get("context_revision", 0) for result in selected.values())
+    outdated = sum(result.get("context_revision") != metadata.get("context_revision", 0) or requires_concentration_review(result) for result in selected.values())
     runs = (read_json_column(experiment["parsed_summary"]) or {}).get("runs", [])
     run_names = {run["id"]: run["name"] for run in runs}
     gene_results = [row for result in selected.values() if result.get("samples") for row in condition_results(result, annotations, run_names, metadata.get("context_revision", 0))]
@@ -636,6 +651,7 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
         "created_at": row["created_at"],
         "raw_records": [{**r, 'measurement_id':measurement_id(r), 'sample_instance_id':sample_instance_id(r.get('run_id',''),r['sample'])} for r in records],
         "sample_instances": annotations,
+        "analysis_setup_drafts": metadata.get('analysis_setup_drafts', {}),
         "name_checks": name_checks(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{})),
         "replicate_questions": replicate_questions(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{})),
         "analysis_type": _analysis_type(row["name"], row["original_filename"], read_json_column(row["parsed_summary"]), records, metadata, _annotated_control(annotations)),
@@ -653,7 +669,7 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
         "audit_events": metadata.get('audit_events',[]),
         "sample_roles": {str(r["sample"]): ("technical_control" if is_technical_control(str(r["sample"])) else "biological") for r in read_json_column(row["raw_records"])},
         "parsed_summary": read_json_column(row["parsed_summary"]),
-        "analysis_result": read_json_column(row["analysis_result"]),
+        "analysis_result": mark_concentration_review(read_json_column(row["analysis_result"])),
         "metadata": read_json_column(row["metadata"]),
         "sample_metadata": resolved_sample_metadata(read_json_column(row["raw_records"]), read_json_column(row["metadata"]).get("sample_metadata", {})),
     }
@@ -702,6 +718,7 @@ def analyze_experiment(
             "UPDATE experiments SET analysis_result = ?, status = 'analyzed' WHERE project_id = ? AND id = ?",
             (summary_json, project_id, experiment_id),
         )
+        clear_setup_draft(conn, experiment_id, payload.run_id, context['context_revision'], experiment['analysis_setup_drafts'].get(payload.run_id))
     return summary
 
 
@@ -761,7 +778,7 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
                 batch_errors=failures, exclusion_reasons=payload.exclusion_reasons,
                 sample_metadata=annotations)
             statistics = summary["statistics"]
-            statistics["family"] = "All target-assay / condition contrasts in this batch versus the selected baseline samples (one run)"
+            statistics["family"] = "All target-assay / condition contrasts in this batch versus concentration-matched baseline samples (one run)" if summary.get('baseline_matching') == 'concentration' else "All target-assay / condition contrasts in this batch versus the selected baseline samples (one run)"
             statistics["batch_planned_comparison_count"] = len(pvalues)
             statistics["adjustment"] = "Holm across all targets in this batch"
             settings = payload.model_dump()
@@ -770,12 +787,84 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
                 summary["created_at"], serialize_json(settings), serialize_json(summary)))
         conn.execute("UPDATE experiments SET analysis_result = ?, status = 'analyzed' WHERE id = ? AND project_id = ?",
                      (serialize_json(summaries[-1]), experiment_id, project_id))
+        clear_setup_draft(conn, experiment_id, payload.run_id, context['context_revision'], experiment['analysis_setup_drafts'].get(payload.run_id))
     return {"batch_id": batch_id, "results": summaries, "errors": failures}
 
 
 def save_experiment_metadata(project_id: str, experiment_id: str, metadata: dict[str, Any]) -> None:
     with get_db() as conn:
         conn.execute("UPDATE experiments SET metadata = ? WHERE id = ? AND project_id = ?", (serialize_json(metadata),experiment_id,project_id))
+
+
+def without_setup_draft(metadata: dict[str, Any], run: str) -> dict[str, Any]:
+    return {**metadata, 'analysis_setup_drafts': {key: value for key, value in metadata.get('analysis_setup_drafts', {}).items() if key != run}}
+
+
+def clear_setup_draft(conn: sqlite3.Connection, experiment_id: str, run: str, revision: int, expected: dict[str, Any] | None) -> None:
+    # Keep metadata or a new draft saved while a longer calculation was running.
+    row = conn.execute('SELECT metadata FROM experiments WHERE id=?', (experiment_id,)).fetchone()
+    metadata = read_json_column(row['metadata'])
+    draft = metadata.get('analysis_setup_drafts', {}).get(run)
+    if draft and draft == expected and draft.get('context_revision') == revision:
+        conn.execute('UPDATE experiments SET metadata=? WHERE id=?', (serialize_json(without_setup_draft(metadata, run)), experiment_id))
+
+
+@app.put('/api/projects/{project_id}/experiments/{experiment_id}/analysis-setup')
+def save_analysis_setup(project_id: str, experiment_id: str, payload: AnalysisSetupRequest) -> dict[str, Any]:
+    """Save reviewed choices without calculating results or replacing an analysis version."""
+    experiment = get_experiment(project_id, experiment_id)
+    if payload.context_revision is not None and payload.context_revision != experiment['context_revision']:
+        raise HTTPException(status_code=409, detail='The experiment changed while setup was open. Reload and check the sample assignments before continuing.')
+    context = analysis_context(experiment, payload)
+    records = [row for row in experiment['raw_records'] if row['run_id'] == payload.run_id]
+    names = {row['sample'] for row in records}
+    baselines = list(dict.fromkeys(payload.baseline_samples or ([payload.baseline_sample] if payload.baseline_sample else [])))
+    controls = set(payload.technical_control_samples or [])
+    excluded = set(payload.excluded_samples)
+    unknown = (set(baselines) | excluded | set(payload.sample_groups)) - names
+    if unknown:
+        raise HTTPException(status_code=422, detail='Unknown samples in this run: ' + ', '.join(sorted(unknown)))
+    if not baselines:
+        raise HTTPException(status_code=422, detail='Choose comparison controls before continuing.')
+    if set(baselines) & (controls | excluded):
+        raise HTTPException(status_code=422, detail='QC controls and excluded samples cannot be comparison controls.')
+    if any(not payload.exclusion_reasons.get(name, '').strip() for name in excluded):
+        raise HTTPException(status_code=422, detail='Every excluded sample needs a reason.')
+    assays = {row['assay'] for row in records if row['sample'] not in controls and row['assay'] != 'Unassigned assay'}
+    if len(set(payload.reference_assays)) != len(payload.reference_assays) or set(payload.reference_assays) - assays:
+        raise HTTPException(status_code=422, detail='Select unique reference genes that are present in this run.')
+    targets = assays - set(payload.reference_assays)
+    if not targets or not payload.analyse_all and payload.target_assay not in targets:
+        raise HTTPException(status_code=422, detail='Choose a target gene outside the selected reference genes.')
+    if payload.statistics_method not in {'descriptive', 'welch'}:
+        raise HTTPException(status_code=422, detail='Choose descriptive results or independent Welch comparisons.')
+    if payload.statistics_method == 'welch' and not payload.assumptions_confirmed:
+        raise HTTPException(status_code=422, detail='Confirm the independent-group test assumptions before continuing.')
+    try:
+        baseline_partitions(sorted(names - controls - excluded), baselines,
+                            run_sample_metadata(records, context['sample_instances'], payload.run_id))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    metadata = experiment['metadata']
+    metadata['analysis_setup_drafts'] = {**metadata.get('analysis_setup_drafts', {}), payload.run_id: {
+        'analysisConfig': {'targetAssay': payload.target_assay, 'referenceAssays': payload.reference_assays, 'baselineSample': payload.baseline_sample},
+        'baselineSamples': baselines, 'excludedSamples': {name: payload.exclusion_reasons[name] for name in excluded},
+        'hitThreshold': payload.hit_threshold, 'statisticsMethod': payload.statistics_method,
+        'assumptionsConfirmed': payload.assumptions_confirmed, 'analyseAll': payload.analyse_all,
+        'context_revision': experiment['context_revision'],
+    }}
+    metadata.setdefault('audit_events', []).append({'at': utc_now(), 'action': 'analysis_setup_saved', 'run_id': payload.run_id})
+    save_experiment_metadata(project_id, experiment_id, metadata)
+    return get_experiment(project_id, experiment_id)
+
+
+@app.delete('/api/projects/{project_id}/experiments/{experiment_id}/analysis-setup')
+def discard_analysis_setup(project_id: str, experiment_id: str, run_id: str) -> dict[str, Any]:
+    experiment = get_experiment(project_id, experiment_id)
+    metadata = without_setup_draft(experiment['metadata'], run_id)
+    metadata.setdefault('audit_events', []).append({'at': utc_now(), 'action': 'analysis_setup_discarded', 'run_id': run_id})
+    save_experiment_metadata(project_id, experiment_id, metadata)
+    return get_experiment(project_id, experiment_id)
 
 
 @app.patch("/api/projects/{project_id}/experiments/{experiment_id}/sample-instances")
@@ -1047,7 +1136,7 @@ def rebuild_saved_analyses(project_id: str, experiment_id: str) -> dict[str, Any
             key=r['sample_instance_id'];current=experiment['sample_instances'][key]
             if current.get('role')=='technical_control':continue
             previous=settings.get('instance_metadata',{}).get(key)
-            changed=any(previous.get(k)!=current.get(k) for k in ['condition','series','timepoint','time_unit']) if previous else key in experiment['metadata'].get('sample_instances',{})
+            changed=any(previous.get(k)!=current.get(k) for k in ['condition','series','timepoint','time_unit','concentration_nm']) if previous else key in experiment['metadata'].get('sample_instances',{})
             groups[r['sample']]=analysis_group(current) if changed or r['sample'] not in settings.get('sample_groups',{}) else settings['sample_groups'][r['sample']]
         settings.update(target_assays=targets,sample_groups=groups,instance_metadata=experiment['sample_instances'],sample_metadata={},
           experiment_design=experiment['experiment_design'],excluded_measurements=experiment['measurement_exclusions'],technical_control_samples=None)
@@ -1063,7 +1152,7 @@ def list_analysis_versions(project_id: str, experiment_id: str) -> list[dict[str
     with get_db() as conn:
         rows = conn.execute("SELECT id, created_at, request_json, result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment_id,)).fetchall()
     return [{"id": row["id"], "created_at": row["created_at"], "settings": read_json_column(row["request_json"]),
-             "result": read_json_column(row["result_json"])} for row in rows]
+             "result": mark_concentration_review(read_json_column(row["result_json"]))} for row in rows]
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses/{analysis_id}/export.json")
@@ -1093,6 +1182,7 @@ def export_csv(project_id: str, experiment_id: str) -> StreamingResponse:
     writer.writerow([
         "run_id",
         "sample",
+        "concentration_nm",
         "target_assay",
         "reference_assays",
         "target_ct_values",
@@ -1114,6 +1204,7 @@ def export_csv(project_id: str, experiment_id: str) -> StreamingResponse:
         writer.writerow([
             sample.get("run_id"),
             sample.get("sample"),
+            sample.get("concentration_nm"),
             sample.get("target_assay"),
             "; ".join(sample.get("reference_assays", [])),
             "; ".join(str(value) for value in sample.get("target_ct_values", [])),

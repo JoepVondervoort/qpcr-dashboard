@@ -25,6 +25,7 @@ def instances(records, legacy=None, overrides=None):
         value.setdefault('biological_unit_id', '')
         value.setdefault('cell_line', None)
         value.setdefault('confluency', None)
+        value.setdefault('concentration_nm', None)
         if value.get('role') is None: value['role'] = 'technical_control' if is_technical_control(name) else 'biological'
         result[key] = value
     return result

@@ -14,6 +14,7 @@ export type StatisticalResult = {
   method: string; software: string; alpha: number; adjustment: string; family: string
   warnings: string[]; groups: GroupResult[]; control_normality: Diagnostic
   comparisons: { condition: string; n: number; control_n: number; status: string
+    baseline_samples?:string[];concentration_nm?:number|null
     p_value: number | null; adjusted_p_value: number | null; reason: string
     delta_ct_difference?: number; delta_ct_ci?: number[] }[]
 }
@@ -58,8 +59,8 @@ export function StatisticsResults({ result }: { result?: StatisticalResult }) {
     <h3>Comparisons to baseline</h3>
     <p>{result.method === 'welch' ? 'Two-sided Welch tests on biological-sample ΔCt; Holm-adjusted across the declared comparison family below.' : 'Descriptive analysis. No significance test was requested.'}</p>
     {!allSmall && <p>Baseline normality: {normalityLabel(result.control_normality.status)}{pValue(result.control_normality.p_value)}. {result.control_normality.reason}</p>}
-    <div className="results-table-wrap"><table><thead><tr><th>Condition</th><th>Biological n / control n</th>{tested && <><th>Raw p</th><th>Holm p</th><th>ΔCt difference / individual 95% CI</th></>}<th>Interpretation</th></tr></thead>
-      <tbody>{result.comparisons.map(c => <tr key={c.condition}><td title={c.condition}>{name(c.condition)}</td><td>{c.n} / {c.control_n}</td>{tested && <><td>{formatP(c.p_value)}</td><td>{formatP(c.adjusted_p_value)}</td>
+    <div className="results-table-wrap"><table><thead><tr><th>Condition</th><th>Baseline controls</th><th>Biological n / control n</th>{tested && <><th>Raw p</th><th>Holm p</th><th>ΔCt difference / individual 95% CI</th></>}<th>Interpretation</th></tr></thead>
+      <tbody>{result.comparisons.map(c => <tr key={c.condition}><td title={c.condition}>{name(c.condition)}</td><td>{c.baseline_samples?.map(name).join('; ')??'Saved baseline'}</td><td>{c.n} / {c.control_n}</td>{tested && <><td>{formatP(c.p_value)}</td><td>{formatP(c.adjusted_p_value)}</td>
         <td>{number(c.delta_ct_difference)} {c.delta_ct_ci && ` [${c.delta_ct_ci.map(number).join(', ')}]`}</td></>}
         <td>{c.status === 'tested' ? (c.adjusted_p_value! < result.alpha ? 'Evidence of a difference under stated assumptions. ' : 'Insufficient evidence of a difference. ') : 'Not tested. '}{c.reason}</td></tr>)}</tbody></table></div>
     {cautions.length > 0 && <ul className="statistics-cautions">{cautions.map(w => <li key={w}>{w}</li>)}</ul>}
@@ -77,7 +78,7 @@ export function StatisticsExplanation() {
       <p>Assign condition labels in setup. Sample-name suffixes suggest grouping but never establish independence or pairing. Confirm the experimental unit with your protocol.</p>
     </details>
     <details><summary>2. How are ΔCt, ΔΔCt and fold change calculated?</summary>
-      <p>ΔCt = mean target Ct − mean of the selected reference-assay Ct means. All selected references must be present. ΔΔCt subtracts the mean ΔCt of the selected baseline biological samples. Fold change = 2^(−ΔΔCt), assuming comparable amplification efficiencies consistent with this method.</p>
+      <p>ΔCt = mean target Ct − mean of the selected reference-assay Ct means. All selected references must be present. ΔΔCt subtracts the mean ΔCt of the selected baseline biological samples. When concentrations are recorded, each sample uses only baseline controls at its own concentration, and doses remain separate in summaries and tests. Fold change = 2^(−ΔΔCt), assuming comparable amplification efficiencies consistent with this method.</p>
       <p>Reference Ct means are averaged arithmetically, corresponding to a geometric mean of relative quantities under those assumptions. The historical LAD081 workbook instead takes a geometric mean of Ct numbers; new results can therefore differ. The mean of biological fold changes also differs from exponentiating the mean ΔΔCt.</p>
       <p>Baseline replicates need not individually equal 1×. Their average ΔCt defines zero ΔΔCt; their arithmetic mean fold change need not equal exactly 1×.</p>
     </details>

@@ -26,6 +26,10 @@ anywhere.
   from a list in pipetting order, pasted from an Excel plate grid, or drawn on the plate.
 - Normalizes target genes to one or more reference genes and a group of baseline
   samples, separately for each run.
+- Detects explicit molar concentrations in sample names and matches each sample
+  to baseline controls at the same dose. Concentrations remain separate in
+  summaries, figures and statistical comparisons; missing matched controls stop
+  calculation until corrected.
 - Recognizes reference-gene stability experiments ("housekeeping genes", "hkg") and,
   once you confirm, ranks the candidate genes by geNorm M and pairwise variation and
   plots their raw Ct per condition, without fold changes.
@@ -47,7 +51,8 @@ rights.
 
 - Windows, macOS or Linux
 - An internet connection during installation
-- A GitHub account with access to this repository (while the repository is private)
+
+The repository and release downloads are public. No GitHub account is needed.
 
 **Quick install on Windows**
 
@@ -58,12 +63,12 @@ Run each command in **PowerShell**.
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
-2. Download `qpcr_workbench-0.1.0-py3-none-any.whl` from the
+2. Download `qpcr_workbench-0.1.1-py3-none-any.whl` from the
    [latest release](https://github.com/JoepVondervoort/qpcr-dashboard/releases/latest)
    to your Downloads folder.
 3. Install the workbench, then close and reopen PowerShell:
    ```powershell
-   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.0-py3-none-any.whl"
+   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.1-py3-none-any.whl"
    ```
 4. Start it:
    ```powershell
@@ -96,10 +101,11 @@ copy the folder. The workbench only accepts connections from your own computer.
    **Give the samples their names** opens **Plate layout**, where the real names are
    pasted over the numbers.
 3. **Describe the samples.** Open **Set up analysis** and check the suggested
-   conditions, time points and biological replicates under **Samples & design**.
-   Save the sample mapping.
-4. **Normalize.** Under **Normalization**, select the run, the reference genes and
-   the baseline samples, then choose **Calculate expression**. A reference-gene
+   grouped treatments and concentrations under **Check samples**. Expand individual
+   samples for optional fields, then choose **Save and continue**.
+4. **Choose comparisons.** Confirm the reference genes and comparison controls.
+   The preview keeps doses separate: 50 nM treatments use 50 nM controls. Choose
+   **Save and continue**, review the summary, then **Calculate expression**. A reference-gene
    stability experiment skips this step: its results appear on the dashboard as
    soon as the samples are named.
 5. **Review quality.** The QC review lists control signals and technical replicates
@@ -123,7 +129,8 @@ reported correctly. The [user guide](docs/user-guide.md) gives the full details.
   Ct means. Under the usual equal-efficiency assumption, this equals the geometric
   mean of their quantities. Every selected reference gene must be present for a
   sample to receive a normalized result.
-- The baseline is the mean ΔCt of all selected baseline biological samples. A target
+- The baseline is the mean ΔCt of the selected baseline biological samples at the
+  same concentration (or all selected controls when no concentrations are recorded). A target
   that is not detected in every baseline sample is normalized to the first later
   time point where it is, and the figure says so.
 - Instrument runs are never pooled unless you combine their plates into one run,
@@ -247,22 +254,21 @@ remove it from the Git history.
 
 ## Releasing
 
-1. Give each colleague read access under **Settings → Collaborators**.
-2. Increase `__version__` in [backend/__init__.py](backend/__init__.py), which is
+1. Increase `__version__` in [backend/__init__.py](backend/__init__.py), which is
    the single source of the version number. Update the wheel file name in this
    README and in [INSTALL.md](INSTALL.md) to match. A test checks that they agree.
-3. Commit, tag and push:
+2. Commit, tag and push:
    ```bash
-   git tag v0.1.0
-   git push origin main v0.1.0
+   git tag v0.1.1
+   git push origin main v0.1.1
    ```
-4. The [checks workflow](.github/workflows/checks.yml) runs the tests, builds the
+3. The [checks workflow](.github/workflows/checks.yml) runs the tests, builds the
    wheel, installs and starts it on Windows and Linux, and publishes it as a GitHub
-   release for the tag.
+   release for the tag unless one has already been published manually.
 
 Without GitHub Actions, build the wheel locally with `uv build --wheel` (requires
 Node.js; output in `dist/`) and publish it with
-`gh release create v0.1.0 dist/qpcr_workbench-0.1.0-py3-none-any.whl`.
+`gh release create v0.1.1 dist/qpcr_workbench-0.1.1-py3-none-any.whl`.
 
 Before a public release, rename the Python package from the generic `backend` to a
 distinctive import name, choose a license, and check the Git history for research

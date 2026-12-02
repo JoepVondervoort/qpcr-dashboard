@@ -5,8 +5,8 @@ These instructions assume no programming experience.
 The workbench runs **on your own computer** and opens in your web browser. It is not a
 website: there is no account, and your qPCR files and results stay on your computer.
 
-The setup takes about **ten minutes** and needs an internet connection. You also need a GitHub
-account that has been given access to this repository.
+The setup takes about **ten minutes** and needs an internet connection. The repository and
+release downloads are public; you do not need a GitHub account.
 
 ---
 
@@ -17,7 +17,7 @@ account that has been given access to this repository.
 | Python, Node.js, Git | **No.** The setup downloads the right Python by itself. |
 | Administrator rights | **No.** Everything installs under your own user account. |
 | WSL, Docker, Anaconda | **No.** |
-| A GitHub account **with access to this repository** | **Yes.** You download the installation file from GitHub. |
+| A GitHub account | **No.** The installation file is publicly downloadable from GitHub. |
 
 > **If you use WSL for something else:** do not install the workbench inside WSL. Install
 > it on Windows itself, in PowerShell, as described below.
@@ -51,21 +51,21 @@ thing.
 
 ### Step 3: Download the installation file
 
-1. Open <https://github.com/JoepVondervoort/qpcr-dashboard/releases/latest> in your browser,
-   and sign in to GitHub if you are asked to.
+1. Open <https://github.com/JoepVondervoort/qpcr-dashboard/releases/latest> in your browser.
+   No sign-in is needed.
 2. Under **Assets**, click the file that ends in `.whl`, for example
-   `qpcr_workbench-0.1.0-py3-none-any.whl`. It is saved in your **Downloads** folder.
+   `qpcr_workbench-0.1.1-py3-none-any.whl`. It is saved in your **Downloads** folder.
 
-Do not open or unzip the file. If GitHub shows **404 / Page not found**, you are either not
-signed in or your account has not been given access yet.
+Do not open or unzip the file. If GitHub shows **404 / Page not found**, check that you used
+the link above. If it still fails, contact the maintainer to check the published release.
 
 ### Step 4: Install it
 
 ```powershell
-uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.0-py3-none-any.whl"
+uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.1-py3-none-any.whl"
 ```
 
-If the file you downloaded has a different number than `0.1.0`, change the number in the
+If the file you downloaded has a different number than `0.1.1`, change the number in the
 command to match. `$env:USERPROFILE` means your own Windows user folder; leave it exactly as
 written.
 
@@ -110,9 +110,9 @@ From now on, you only need step 1 and step 6 to use it.
    curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 3. Download the `.whl` file as in [Windows step 3](#step-3-download-the-installation-file).
-4. Install it, changing `0.1.0` if your file has another number:
+4. Install it, changing `0.1.1` if your file has another number:
    ```bash
-   uv tool install --python 3.11 ~/Downloads/qpcr_workbench-0.1.0-py3-none-any.whl
+   uv tool install --python 3.11 ~/Downloads/qpcr_workbench-0.1.1-py3-none-any.whl
    ```
 5. Close Terminal, open it again, and start the workbench:
    ```bash
@@ -177,7 +177,7 @@ folder. Windows sometimes adds `(1)` when you download a file twice. This comman
 `True`:
 
 ```powershell
-Test-Path -LiteralPath "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.0-py3-none-any.whl" -PathType Leaf
+Test-Path -LiteralPath "$env:USERPROFILE\Downloads\qpcr_workbench-0.1.1-py3-none-any.whl" -PathType Leaf
 ```
 
 **`Port 8002 is already used by another program`.** Start the workbench on another port:

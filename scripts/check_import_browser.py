@@ -104,10 +104,23 @@ def main() -> None:
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 def open_setup(step):
-                    # Setup is a two-step flow opened from the experiment header, not a result tab.
+                    # Progress through the guided setup before opening later steps.
                     if not page.locator('.stepper').is_visible():
                         page.get_by_role('button', name='Set up analysis', exact=True).click()
-                    page.get_by_role('button', name=step, exact=True).click()
+                    if step == 'Check samples':
+                        page.get_by_role('button', name=step, exact=True).click()
+                    elif page.get_by_role('button', name='Check samples', exact=True).get_attribute('aria-current') == 'step':
+                        page.get_by_role('button', name='Save and continue', exact=True).click()
+                    else:
+                        page.get_by_role('button', name='Choose comparisons', exact=True).click()
+                def open_analysis_options():
+                    options = page.locator('.setup-comparisons > .setup-advanced')
+                    if options.get_attribute('open') is None:
+                        options.locator(':scope > summary').click()
+                def open_view_options():
+                    options = page.locator('.figure-appearance:visible')
+                    if options.get_attribute('open') is None:
+                        options.locator(':scope > summary').click()
                 page.goto(f'http://127.0.0.1:{frontend_port}')
                 expect(page.get_by_text('Your qPCR overview starts here', exact=True)).to_be_visible()
                 # An old running API must be identified before calculation, not rendered as [object Object].
@@ -149,8 +162,9 @@ def main() -> None:
                 expect(page.get_by_role('img',name=f'{target} · raw Ct values',exact=True)).to_be_visible()
                 # Save all target assays for each run, preserving run boundaries.
                 for run in parsed['runs']:
-                    open_setup('Normalization')
-                    page.get_by_role('button',name=run['name'],exact=False).click()
+                    open_setup('Choose comparisons')
+                    page.get_by_label('Analysis run',exact=True).select_option(run['id'])
+                    page.get_by_role('button',name='Save and continue',exact=True).click()
                     create=page.get_by_role('button',name='Calculate expression',exact=True).first
                     expect(create).to_be_enabled()
                     create.click()
@@ -208,29 +222,33 @@ def main() -> None:
                 expect(page.locator('.review-note')).to_contain_text('Control trace and assignment inspected',timeout=10000)
                 assert next(f for f in detail()['quality']['flags'] if f['id']==concern['id'])['status']=='reviewed'
                 # Explicit design metadata controls the available inference model.
-                open_setup('Samples & design')
-                design=page.locator('.samples-workspace .design-panel')
+                open_setup('Choose comparisons')
+                open_analysis_options()
+                design=page.locator('.setup-comparisons .design-panel')
                 design.get_by_label('Time measured from',exact=True).fill('transfection')
                 design.get_by_label('Experimental unit',exact=True).fill('independently transfected culture well')
                 design.get_by_label('Study design',exact=False).select_option('paired')
                 design.get_by_role('checkbox').check()
-                design.get_by_role('button',name='Save experimental design',exact=True).click()
-                expect(design).to_contain_text('Design saved.',timeout=10000)
-                open_setup('Normalization')
+                page.get_by_role('button',name='Save and continue',exact=True).click()
+                expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
+                open_setup('Choose comparisons')
+                open_analysis_options()
                 expect(page.get_by_label('Statistical approach',exact=False).locator('option[value="welch"]')).to_have_attribute('disabled','')
-                open_setup('Samples & design')
                 design.get_by_label('Study design',exact=False).select_option('independent')
                 design.get_by_role('checkbox').check()
-                design.get_by_role('button',name='Save experimental design',exact=True).click()
-                open_setup('Normalization')
+                page.get_by_role('button',name='Save and continue',exact=True).click()
+                expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
+                open_setup('Choose comparisons')
+                open_analysis_options()
                 expect(page.get_by_label('Statistical approach',exact=False).locator('option[value="welch"]')).not_to_have_attribute('disabled','',timeout=10000)
                 # A sample instance can be reassigned without changing another run's material.
-                page.get_by_role('button',name='Overview',exact=True).click()
+                page.get_by_role('button',name='Back to results',exact=True).click()
                 page.get_by_label('Experimental time filter',exact=True).select_option('all')
-                open_setup('Samples & design')
+                open_setup('Check samples')
                 mapped=detail();row=next(r for r in mapped['raw_records'] if r['run_id']==parsed['runs'][0]['id'] and mapped['sample_instances'][r['sample_instance_id']]['timepoint']==21)
                 other=next(r for r in mapped['raw_records'] if r['run_id']==parsed['runs'][1]['id'] and mapped['sample_instances'][r['sample_instance_id']]['timepoint']==21)
                 page.get_by_label('Sample mapping run',exact=True).select_option(row['run_id'])
+                page.locator('.sample-details-editor > summary').click()
                 page.get_by_label('Find sample',exact=True).fill(row['sample'])
                 page.get_by_role('button',name='Select visible (1)',exact=True).click()
                 page.get_by_label('Bulk field',exact=True).select_option('timepoint')
@@ -243,14 +261,14 @@ def main() -> None:
                 page.get_by_label('Bulk field',exact=True).select_option('confluency')
                 page.get_by_label('Bulk value',exact=True).fill('125%')
                 page.get_by_role('button',name='Apply to selected',exact=True).click()
-                page.get_by_role('button',name='Save sample mapping',exact=True).click()
-                expect(page.locator('.sample-mapping')).to_contain_text('Mapping saved.',timeout=10000)
+                page.get_by_role('button',name='Save and continue',exact=True).click()
+                expect(page.get_by_role('heading',name='Choose what to compare',exact=True)).to_be_visible()
                 after=detail()
                 assert after['sample_instances'][row['sample_instance_id']]['cell_line']=='Test cells'
                 assert after['sample_instances'][row['sample_instance_id']]['confluency']=='125%'
                 assert after['sample_instances'][row['sample_instance_id']]['timepoint']==22
                 assert after['sample_instances'][other['sample_instance_id']]['timepoint']==21
-                page.get_by_role('button',name='Overview',exact=True).click()
+                page.get_by_role('button',name='Back to results',exact=True).click()
                 page.get_by_role('button',name='Recalculate results',exact=True).click()
                 expect(page.locator('.rebuild-status')).to_contain_text('Rebuilt 2 run(s)',timeout=25000)
                 page.get_by_role('button',name=f'Inspect {target}',exact=True).click()
@@ -268,7 +286,6 @@ def main() -> None:
                 baseline_label=chart.locator('[data-baseline-label="true"]')
                 assert float(baseline_label.get_attribute('y'))>float(chart.locator('[data-baseline="1"]').get_attribute('y1'))
                 # Export physical size, readable fonts, actual plotted data and methods.
-                page.locator('.figure-options summary').click()
                 page.get_by_role('button',name=f'Settings for {target} expression',exact=True).click()
                 page.get_by_label('Plot time spacing',exact=True).select_option('proportional')
                 page.get_by_role('button',name='Save this plot',exact=True).click()
@@ -276,7 +293,9 @@ def main() -> None:
                 page.get_by_role('button',name=f'Settings for {target} expression',exact=True).click()
                 page.get_by_label('Plot time spacing',exact=True).select_option('auto')
                 page.get_by_role('button',name='Save this plot',exact=True).click()
+                open_view_options()
                 page.get_by_label('Publication width',exact=True).select_option('single')
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 page.get_by_label(f'Export {target} expression',exact=True).click()
                 with page.expect_download() as download:page.get_by_role('button',name=f'Download {target} expression SVG',exact=True).click()
                 import xml.etree.ElementTree as ET
@@ -301,11 +320,12 @@ def main() -> None:
                 expected_targets=len({r['assay'] for r in after['raw_records']}-set(detail()['analysis_result']['reference_assays']))
                 # Genes without any saved result are listed under the grid instead of taking a panel.
                 expect(page.locator('.gene-panel-grid .figure-card')).to_have_count(expected_targets-page.locator('.unavailable-genes li').count())
+                page.get_by_role('button',name=re.compile(r'^More filters')).click()
                 line_filters=page.get_by_role('group',name='Cell line filter buttons',exact=True)
                 line_filters.get_by_role('button',name='Test cells',exact=True).click()
                 confluency_filters=page.get_by_role('group',name='Confluency filter buttons',exact=True)
                 confluency_filters.get_by_role('button',name='125%',exact=True).click()
-                expect(page.locator('.overview-summary')).to_contain_text('1 biological samples')
+                expect(page.locator('.filter-scope')).to_contain_text('1 biological samples')
                 page.get_by_role('button',name='Raw Ct',exact=True).click()
                 expect(page.locator('.gene-panel-grid .figure-card')).to_have_count(len({r['assay'] for r in after['raw_records']}))
                 line_filters.get_by_role('button',name='All',exact=True).click()
@@ -321,19 +341,24 @@ def main() -> None:
                 expect(page.locator('.gene-panel-grid > .gene-panel').first).to_have_attribute('data-assay',second)
                 page.get_by_role('button',name=f'Move {first} earlier',exact=True).click()
                 expect(page.locator('.gene-panel-grid > .gene-panel').first).to_have_attribute('data-assay',first)
+                open_view_options()
                 page.get_by_role('button',name='Undo reorder',exact=True).click()
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 source.locator('.plot-drag-handle').press('ArrowLeft')
                 expect(page.locator('.gene-panel-grid > .gene-panel').first).to_have_attribute('data-assay',first)
                 source.locator('.plot-drag-handle').press('ArrowRight')
                 expect(page.locator('.gene-panel-grid > .gene-panel').first).to_have_attribute('data-assay',second)
                 page.get_by_role('button',name=f'Pin {first}',exact=True).click()
+                open_view_options()
                 page.get_by_role('checkbox',name='Pinned genes only',exact=True).check()
                 expect(page.locator('.gene-panel-grid > .gene-panel')).to_have_count(1)
                 page.get_by_role('checkbox',name='Pinned genes only',exact=True).uncheck()
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 page.get_by_label('Find gene in dashboard',exact=True).fill('no-such-gene')
                 expect(page.locator('.gene-panel-grid')).to_contain_text('No genes match')
                 page.get_by_role('button',name='Show all genes',exact=True).click()
-                page.locator('.figure-appearance summary').click()
+                open_view_options()
+                page.locator('.series-color-disclosure > summary').click()
                 color_input=page.locator('.series-color-options input[type=color]').first
                 color_input.fill('#663399')
                 assert page.locator('.gene-panel-grid svg [stroke="#663399"]').count()>0
@@ -348,7 +373,9 @@ def main() -> None:
                 assert page.locator('.gene-panel-grid > .gene-panel').evaluate_all("nodes=>nodes.map(node=>node.dataset.assay)")==expected_order
                 assert page.locator('.gene-panel-grid svg [stroke="#663399"]').count()>0
                 page.get_by_role('button',name='Expression',exact=True).click()
+                open_view_options()
                 page.get_by_label('Gene dashboard columns' ,exact=True).select_option('3')
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 page.screenshot(path='/tmp/qpcr-all-genes.png',full_page=True)
                 page.emulate_media(media='print')
                 assert page.locator('.gene-panel-grid .figure-scroll').first.evaluate("node=>getComputedStyle(node).aspectRatio")=='auto'
@@ -358,11 +385,11 @@ def main() -> None:
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.get_by_role('button',name='Overview',exact=True).click()
                 # Compact defaults and deliberate report expansion.
-                page.get_by_role('button',name='Figure builder / report',exact=True).click()
+                page.get_by_role('button',name='Figure builder',exact=True).click()
                 page.get_by_role('checkbox',name='Target Ct',exact=True).check()
                 page.get_by_role('checkbox',name='Reference Ct',exact=True).check()
                 page.emulate_media(media='print');page.pdf(path='/tmp/qpcr-upgrade-report.pdf',format='A4',print_background=True);page.emulate_media(media='screen')
-                page.get_by_role('button',name='Overview & inspector',exact=True).click()
+                page.get_by_role('button',name='Explore',exact=True).click()
                 page.get_by_role('button',name='Time course',exact=True).click()
                 page.locator('.assay-inspector .figure-card').first.screenshot(path='/tmp/qpcr-upgrade-figure.png')
                 page.evaluate('window.scrollTo(0,0)');page.screenshot(path='/tmp/qpcr-upgrade-overview.png')
@@ -428,10 +455,11 @@ def main() -> None:
                 expect(marker).to_have_count(1)
                 assert abs(float(marker.get_attribute('data-significance-p'))-adjusted)<1e-12
                 expect(page.locator('.figure-comparisons summary')).to_contain_text('1 significant / 1 tested')
-                page.locator('.figure-appearance summary').click()
+                open_view_options()
                 page.get_by_role('checkbox',name='Show significance markers',exact=True).uncheck()
                 expect(marker).to_have_count(0)
                 page.get_by_role('checkbox',name='Show significance markers',exact=True).check()
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 page.get_by_role('button',name='QC review',exact=True).click()
                 expect(page.locator('svg[data-probability-plot]')).to_have_count(2)
                 assert page.locator('svg[data-probability-plot]').first.locator('circle').count()==6
@@ -513,7 +541,9 @@ def main() -> None:
                 settings.get_by_label('Y maximum',exact=True).fill('40')
                 settings.get_by_role('button',name='Save this plot',exact=True).click()
                 expect(page.locator('.gene-panel[data-assay="T"] svg[role=img]')).to_have_attribute('data-y-max','40')
-                page.get_by_role('button',name='Undo last appearance change',exact=True).click()
+                open_view_options()
+                page.get_by_role('button',name='Undo appearance change',exact=True).click()
+                page.get_by_role('button',name='Close view options',exact=True).click()
                 assert shared.evaluate_all("nodes=>new Set(nodes.map(node=>node.dataset.yMax)).size")==1
                 page.get_by_role('button',name='Settings for T expression',exact=True).click()
                 settings.get_by_label('Y maximum',exact=True).fill('40')
@@ -541,13 +571,15 @@ def main() -> None:
                 page.keyboard.press('Escape')
                 page.get_by_label('Experimental time filter',exact=True).select_option('all')
                 # A changed design marks the old test historical and removes its plot star.
-                open_setup('Samples & design')
-                design_panel=page.locator('.samples-workspace .design-panel')
+                open_setup('Choose comparisons')
+                open_analysis_options()
+                page.get_by_label('Statistical approach',exact=True).select_option('descriptive')
+                design_panel=page.locator('.setup-comparisons .design-panel')
                 design_panel.get_by_label('Study design',exact=False).select_option('paired')
                 design_panel.get_by_role('checkbox').check()
-                design_panel.get_by_role('button',name='Save experimental design',exact=True).click()
-                expect(design_panel).to_contain_text('Design saved.')
-                page.get_by_role('button',name='Overview',exact=True).click()
+                page.get_by_role('button',name='Save and continue',exact=True).click()
+                expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
+                page.get_by_role('button',name='Back to results',exact=True).click()
                 expect(evidence_chart.locator('[data-significance-p]')).to_have_count(0)
                 expect(page.locator('.figure-comparisons summary')).to_contain_text('Historical statistics')
                 assert not errors, errors

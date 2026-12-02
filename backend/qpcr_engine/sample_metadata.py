@@ -2,6 +2,7 @@
 import re
 from collections.abc import Iterable
 from typing import Any, NamedTuple
+from .concentrations import has_concentration, infer_concentration, with_concentration
 
 _NUMBER = r'(-?\d+(?:\.\d+)?)'
 _FLAGS = re.I | re.ASCII
@@ -81,6 +82,11 @@ def infer_sample_metadata(name: str) -> dict[str, Any]:
             checks.append(f"the time point was read from “{condition[time.start:time.end]}”")
     result: dict[str, Any] = {'condition': condition, 'series': series, 'timepoint': time.value if time else None,
                               'time_unit': time.unit if time else 'day', 'replicate': replicate_label}
+    dose = infer_concentration(condition)
+    if dose is not None:
+        result['concentration_nm'] = dose
+    elif has_concentration(condition):
+        checks.append('the molar concentration is ambiguous or invalid; enter the correct concentration in nM in Samples & design')
     if checks:
         summary = '; '.join(checks)
         result['name_check'] = f"{summary[0].upper()}{summary[1:]}. Check this suggestion."
@@ -113,7 +119,7 @@ def suffix_replicates(names: Iterable[str]) -> dict[str, tuple[str, str, str]]:
 
 
 def analysis_group(metadata: dict[str, Any]) -> str:
-    condition = metadata['condition'].strip()
+    condition = with_concentration(metadata['condition'].strip(), metadata.get('concentration_nm'))
     if metadata.get('timepoint') is None:
         return condition
     time = find_time(condition)

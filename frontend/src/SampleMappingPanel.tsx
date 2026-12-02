@@ -1,36 +1,101 @@
-import {useState} from 'react'
+import {useEffect,useState,type ReactNode} from 'react'
 import type {Experiment,SampleMetadata} from './types'
-import {sampleKey,sampleAnnotation,sampleFactors} from './plotData'
-import {sharedPrefix,withoutPrefix} from './sampleNames'
+import {sampleFactors} from './plotData'
+import {withoutPrefix} from './sampleNames'
 import {NameChecks,type ReplicateGroup} from './NameChecks'
-export function SampleMappingPanel({experiment,annotations,onSave,onDirty}:{experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void}) {
- const [draft,setDraft]=useState<Record<string,SampleMetadata>>({}),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
- const [query,setQuery]=useState(''),[runFilter,setRunFilter]=useState('all'),[selected,setSelected]=useState<string[]>([]),[bulkField,setBulkField]=useState('condition'),[bulkValue,setBulkValue]=useState('')
- const rows=[...new Map((experiment.raw_records??[]).map(r=>[sampleKey(r.run_id,r.sample),{key:sampleKey(r.run_id,r.sample),run:r.run_id,name:r.sample}])).values()]
- const visibleRows=rows.filter(r=>(runFilter==='all'||r.run===runFilter)&&r.name.toLowerCase().includes(query.toLowerCase()))
- function applyBulk(){const patch:Partial<SampleMetadata>=bulkField==='timepoint'?{timepoint:bulkValue===''?null:Number(bulkValue)}:{[bulkField]:bulkValue};onDirty?.(true);setDraft(current=>{const next={...current};for(const row of rows.filter(r=>selected.includes(r.key)))next[row.key]={...(current[row.key]??sampleAnnotation(annotations,row.run,row.name)),...patch};return next});setStatus(`Updated ${selected.length} selected sample(s). Review and save to apply.`)}
- const runName=(id:string)=>experiment.parsed_summary?.runs?.find(r=>r.id===id)?.name??id
- const prefix=sharedPrefix(rows.filter(r=>sampleAnnotation(annotations,r.run,r.name).role!=='technical_control').map(r=>r.name))
- function edit(key:string,base:SampleMetadata,patch:Partial<SampleMetadata>){onDirty?.(true);setDraft(current=>({...current,[key]:{...base,...patch}}));setStatus('Unsaved mapping changes. Each row identifies a sample within one run.')}
- const checks=experiment.name_checks??{}
- // Trailing numbers that may count replicates are a yes/no question of their own; other guesses are confirmed below it.
- const questions=experiment.replicate_questions??{}
+import {concentrationSetup} from './concentrations'
+import {missingMeasurements,sampleGroups,setupContext,setupPrefix,setupSamples,treatmentLabel,type SetupSample} from './setupSamples'
+
+type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;children?:ReactNode}
+export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onContinue,onLayout,layoutIssue,children}:Props) {
+ const [draft,setDraft]=useState<Record<string,Partial<SampleMetadata>>>({}),[labels,setLabels]=useState<Record<string,string>>({})
+ const [status,setStatus]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [query,setQuery]=useState(''),[runFilter,setRunFilter]=useState('all'),[selected,setSelected]=useState<string[]>([])
+ const [bulkField,setBulkField]=useState('condition'),[bulkValue,setBulkValue]=useState(''),[replicateChoices,setReplicateChoices]=useState<string[]>([])
+ const [replicateTouched,setReplicateTouched]=useState(false)
+ const rows=setupSamples(experiment,annotations),prefix=setupPrefix(rows),questions=experiment.replicate_questions??{},checks=experiment.name_checks??{}
+ useEffect(()=>()=>onDirty?.(false),[onDirty])
+ function base(row:SetupSample):SampleMetadata {
+  const question=questions[row.key]
+  return question&&replicateChoices.includes(question.annotation.condition)?{...row.metadata,...question.annotation}:row.metadata
+ }
+ const metadata=(row:SetupSample):SampleMetadata=>({...base(row),...draft[row.key]})
+ const groups=sampleGroups(rows.map(row=>({...row,metadata:base(row)})).filter(row=>row.metadata.role!=='technical_control'&&(runFilter==='all'||row.run===runFilter)))
+ const technical=rows.filter(row=>metadata(row).role==='technical_control')
+ const visibleRows=rows.filter(row=>(runFilter==='all'||row.run===runFilter)&&row.name.toLowerCase().includes(query.toLowerCase()))
+ const runName=(id:string)=>experiment.parsed_summary?.runs?.find(run=>run.id===id)?.name??id
+ const biological=rows.filter(row=>metadata(row).role!=='technical_control')
+ const missingDoses=[...new Set(biological.map(row=>row.run))].flatMap(run=>concentrationSetup(biological.filter(row=>row.run===run).map(row=>row.key),[],key=>metadata(rows.find(row=>row.key===key)!)).missing)
+ const invalid=Object.values(labels).some(label=>!label.trim())||biological.some(row=>!metadata(row).condition.trim()||(metadata(row).concentration_nm!=null&&(!Number.isFinite(metadata(row).concentration_nm)||metadata(row).concentration_nm!<0)))
+ const issues=[...(layoutIssue?[layoutIssue]:[]),...(invalid?['Enter a treatment name and a valid non-negative concentration for each edited group.']:[]),...(missingDoses.length?['Some samples need a concentration. Enter the dose in nM, or correct their role under Individual samples & optional fields.']:[])]
+ const dirty=Object.keys(draft).length>0||replicateTouched
+ function edit(keys:string[],patch:Partial<SampleMetadata>){onDirty?.(true);setError('');setDraft(current=>{const next={...current};for(const key of keys)next[key]={...current[key],...patch};return next})}
+ function editIndividual(key:string,patch:Partial<SampleMetadata>){if(patch.condition!==undefined||patch.series!==undefined)setLabels({});edit([key],patch)}
+ function applyBulk(){
+  const numeric=bulkField==='timepoint'||bulkField==='concentration_nm'
+  edit(selected,numeric?{[bulkField]:bulkValue===''?null:Number(bulkValue)}:{[bulkField]:bulkValue})
+  if(bulkField==='condition'||bulkField==='series')setLabels({})
+  setStatus(`Updated ${selected.length} selected sample(s). Save and continue to apply.`)
+ }
+ const replicateGroups=[...rows.filter(row=>questions[row.key]).reduce((found,row)=>{
+  const {annotation,note}=questions[row.key],group=found.get(annotation.condition)
+  return found.set(annotation.condition,{condition:annotation.condition,names:[...(group?.names??[]),row.name],note:group?.note??note})
+ },new Map<string,ReplicateGroup>()).values()].map(group=>({...group,names:[...new Set(group.names)]}))
+ async function save(){
+  if(issues.length)return
+  setBusy(true);setError('')
+  try{
+   const values=Object.fromEntries(rows.filter(row=>draft[row.key]||checks[row.key]||questions[row.key]).map(row=>[row.key,metadata(row)]))
+   if(Object.keys(values).length)await onSave(values)
+   setDraft({});setLabels({});setReplicateChoices([]);setReplicateTouched(false);setSelected([]);onDirty?.(false);setStatus('Sample assignments saved.');onContinue()
+  }catch(reason){setError(reason instanceof Error?reason.message:'Could not save sample assignments. Your edits are still here.')}
+  finally{setBusy(false)}
+ }
+ function discard(){setDraft({});setLabels({});setReplicateChoices([]);setReplicateTouched(false);setSelected([]);onDirty?.(false);setError('');setStatus('Unsaved edits discarded.')}
  const otherChecks=Object.fromEntries(Object.entries(checks).filter(([key])=>!questions[key]))
- const replicateGroups=[...rows.filter(r=>questions[r.key]).reduce((groups,r)=>{const {annotation,note}=questions[r.key],group=groups.get(annotation.condition)
-  return groups.set(annotation.condition,{condition:annotation.condition,names:[...(group?.names??[]),r.name],note:group?.note??note})},new Map<string,ReplicateGroup>()).values()]
-  .map(group=>({...group,names:[...new Set(group.names)].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}))
- // Saves the given rows; unsaved edits of other rows stay in the draft.
- async function save(values=draft){setBusy(true);try{await onSave(values);const rest=Object.fromEntries(Object.entries(draft).filter(([key])=>!Object.hasOwn(values,key)));setDraft(rest);onDirty?.(Object.keys(rest).length>0);setStatus(Object.keys(rest).length?`Saved. ${Object.keys(rest).length} other unsaved change(s) remain.`:'Mapping saved. Rebuild expression analyses to use these assignments.')}catch(e){setStatus(e instanceof Error?e.message:'Could not save mapping.')}finally{setBusy(false)}}
- // Saving a guessed row, edited or not, records that a person checked it.
- const confirmChecks=()=>void save({...Object.fromEntries(rows.filter(r=>otherChecks[r.key]).map(r=>[r.key,draft[r.key]??sampleAnnotation(annotations,r.run,r.name)])),...draft})
- // Every row of every group is saved, so the question is not asked again. A ticked group takes the replicate reading of
- // condition, time and replicate; anything else the scientist edited in that row stays. Other draft rows stay unsaved.
- const answerReplicates=(grouped:string[])=>void save(Object.fromEntries(rows.filter(r=>questions[r.key]).map(r=>{
-  const current=draft[r.key]??sampleAnnotation(annotations,r.run,r.name),reading=questions[r.key].annotation
-  return [r.key,grouped.includes(reading.condition)?{...current,condition:reading.condition,series:reading.series,timepoint:reading.timepoint,time_unit:reading.time_unit,replicate:reading.replicate}:current]})))
- return <details className="sample-mapping" open><summary>Sample assignments</summary><p>Each row is one sample on one run. Give samples measured over time the same series label; a matching replicate number does not imply pairing.{prefix&&<> Sample names are shown without the shared prefix <code>{prefix}</code>.</>}</p>
- <NameChecks checks={otherChecks} busy={busy} onConfirm={confirmChecks} replicates={replicateGroups} onReplicates={answerReplicates}/>
- <div className="mapping-toolbar"><label>Find sample<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Original sample name…"/></label><label>Run<select aria-label="Sample mapping run" value={runFilter} onChange={e=>setRunFilter(e.target.value)}><option value="all">All runs</option>{experiment.parsed_summary?.runs?.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label><button className="quiet-button" onClick={()=>setSelected(visibleRows.map(r=>r.key))}>Select visible ({visibleRows.length})</button><button className="quiet-button" onClick={()=>setSelected([])}>Clear selection</button></div>
- <div className="mapping-bulk"><strong>{selected.length} selected</strong><label>Set field<select aria-label="Bulk field" value={bulkField} onChange={e=>{setBulkField(e.target.value);setBulkValue(e.target.value==='role'?'biological':e.target.value==='time_unit'?'day':'')}}><option value="condition">Condition</option><option value="series">Series / candidate</option><option value="cell_line">Cell line</option><option value="confluency">Confluency</option><option value="timepoint">Time</option><option value="time_unit">Time unit</option><option value="role">Sample role</option></select></label><label>Value{bulkField==='role'?<select aria-label="Bulk value" value={bulkValue} onChange={e=>setBulkValue(e.target.value)}><option value="biological">Biological</option><option value="technical_control">Technical control</option></select>:bulkField==='time_unit'?<select aria-label="Bulk value" value={bulkValue} onChange={e=>setBulkValue(e.target.value)}><option value="day">Days</option><option value="hour">Hours</option></select>:<input aria-label="Bulk value" type={bulkField==='timepoint'?'number':'text'} step="any" value={bulkValue} onChange={e=>setBulkValue(e.target.value)}/>}</label><button className="quiet-button" disabled={!selected.length||(bulkField==='timepoint'&&bulkValue!==''&&!Number.isFinite(Number(bulkValue)))} onClick={applyBulk}>Apply to selected</button></div>
- <div className="results-table-wrap"><table><thead><tr><th>Select</th><th>Run / original sample</th><th>Role</th><th>Condition</th><th>Series / candidate</th><th>Cell line</th><th>Confluency</th><th>Time</th><th>Unit</th><th>Replicate label</th><th>Biological unit ID</th></tr></thead><tbody>{visibleRows.map(r=>{const m=draft[r.key]??sampleAnnotation(annotations,r.run,r.name);return <tr key={r.key} data-check={Boolean(checks[r.key])}><td><input type="checkbox" aria-label={`Select ${r.name} in ${runName(r.run)}`} checked={selected.includes(r.key)} onChange={e=>setSelected(current=>e.target.checked?[...current,r.key]:current.filter(k=>k!==r.key))}/></td><td title={r.name}>{withoutPrefix(r.name,prefix)}{checks[r.key]&&<span className="name-check-badge" title={checks[r.key]}>check</span>}<small>{runName(r.run)}</small></td><td><select aria-label={`Role for instance ${r.key}`} value={m.role??'biological'} onChange={e=>edit(r.key,m,{role:e.target.value as 'biological'|'technical_control'})}><option value="biological">Biological</option><option value="technical_control">Technical control</option></select></td><td><input aria-label={`Condition for instance ${r.key}`} value={m.condition} onChange={e=>edit(r.key,m,{condition:e.target.value})}/></td><td><input aria-label={`Series for instance ${r.key}`} value={m.series} onChange={e=>edit(r.key,m,{series:e.target.value})}/></td><td><input aria-label={`Cell line for instance ${r.key}`} value={sampleFactors(m).cell_line} onChange={e=>edit(r.key,m,{cell_line:e.target.value})}/></td><td><input aria-label={`Confluency for instance ${r.key}`} value={sampleFactors(m).confluency} placeholder="100%" onChange={e=>edit(r.key,m,{confluency:e.target.value})}/></td><td><input aria-label={`Time for instance ${r.key}`} type="number" step="any" value={m.timepoint??''} onChange={e=>edit(r.key,m,{timepoint:e.target.value===''?null:Number(e.target.value)})}/></td><td><select aria-label={`Time unit for instance ${r.key}`} value={m.time_unit} onChange={e=>edit(r.key,m,{time_unit:e.target.value as 'day'|'hour'})}><option value="day">Days</option><option value="hour">Hours</option></select></td><td><input aria-label={`Replicate for instance ${r.key}`} value={m.replicate} onChange={e=>edit(r.key,m,{replicate:e.target.value})}/></td><td><input aria-label={`Biological unit for instance ${r.key}`} value={m.biological_unit_id??''} onChange={e=>edit(r.key,m,{biological_unit_id:e.target.value})}/></td></tr>})}</tbody></table></div>{!visibleRows.length&&<p>No sample assignments match these filters.</p>}<div className="mapping-actions" data-dirty={Object.keys(draft).length>0}><button disabled={busy||!Object.keys(draft).length} onClick={()=>void save()}>{busy?'Saving…':'Save sample mapping'}</button>{Object.keys(draft).length>0&&<><span>{Object.keys(draft).length} unsaved change(s)</span><button className="quiet-button" onClick={()=>{setDraft({});onDirty?.(false);setStatus('Draft discarded; saved mapping retained.')}}>Discard mapping edits</button></>}<p role="status">{status}</p></div></details>
+ const timeShown=biological.some(row=>metadata(row).timepoint!=null)
+ return <section className="sample-setup">
+  <div className="setup-section-heading"><div><h3>Check your samples</h3><p>Review the treatments and doses read from the file. Expand a group to inspect its original sample names.</p></div><span className="detected-label">Detected from sample names</span></div>
+  {prefix&&<p className="sample-context"><span>Shared sample context</span><strong title={prefix}>{prefix.replace(/[_-]+$/,'').replace(/_/g,' · ')}</strong></p>}
+  {layoutIssue&&<div className="setup-notice needs-input"><p>{layoutIssue}</p><button className="quiet-button" disabled={dirty} title={dirty?'Discard sample edits before changing plate assignments.':undefined} onClick={onLayout}>Fix plate assignments</button></div>}
+  <NameChecks checks={otherChecks} busy={busy} onConfirm={()=>{}} replicates={replicateGroups} selected={replicateChoices} deferred onReplicates={values=>{setReplicateChoices(values);setReplicateTouched(true);onDirty?.(true)}}/>
+  {(experiment.parsed_summary?.runs?.length??0)>1&&<label className="setup-run-select">Run<select aria-label="Sample mapping run" value={runFilter} onChange={event=>setRunFilter(event.target.value)}><option value="all">All runs</option>{experiment.parsed_summary?.runs?.map(run=><option key={run.id} value={run.id}>{run.name}</option>)}</select></label>}
+  <div className="grouped-samples-wrap"><table className="grouped-samples-table"><thead><tr><th>Treatment</th><th>Concentration (nM)</th>{timeShown&&<th>Time</th>}<th>Samples</th><th>Check</th></tr></thead><tbody>{groups.map(group=>{
+   const first=group.samples[0],m=metadata(first),keys=group.samples.map(row=>row.key)
+   const missing=missingMeasurements(group.samples,undefined,experiment.measurement_exclusions)
+   return <tr key={group.key}>
+    <td><input aria-label={`Treatment for group ${group.key}`} value={labels[group.key]??treatmentLabel(m,prefix)} onChange={event=>{const value=event.target.value;setLabels(current=>({...current,[group.key]:value}));edit(keys,{condition:prefix+value,series:prefix+value})}}/>{group.samples.some(row=>checks[row.key])&&<small className="name-check-badge" title={[...new Set(group.samples.map(row=>checks[row.key]).filter(Boolean))].join('; ')}>check</small>}{setupContext(m)&&<small>{setupContext(m)}</small>}{(experiment.parsed_summary?.runs?.length??0)>1&&<small>{runName(group.run)}</small>}</td>
+    <td><input aria-label={`Concentration (nM) for group ${group.key}`} type="number" min="0" step="any" value={m.concentration_nm??''} placeholder="Not recorded" onChange={event=>edit(keys,{concentration_nm:event.target.value===''?null:Number(event.target.value)})}/></td>
+    {timeShown&&<td><span>{m.timepoint==null?'Not recorded':`${m.timepoint} ${m.time_unit==='hour'?'hours':'days'}`}</span></td>}
+    <td><details className="sample-group-members"><summary>{group.samples.length} sample{group.samples.length===1?'':'s'}</summary><ul>{group.samples.map(row=><li key={row.key} title={row.name}>{withoutPrefix(row.name,prefix)}</li>)}</ul></details></td>
+    <td>{missing.length?<span className="sample-warning">{missing.map(note=>`${note.assay}: no usable Ct in ${note.count} sample${note.count===1?'':'s'}`).join('; ')}</span>:<span className="sample-ready">Samples identified</span>}</td>
+   </tr>
+  })}</tbody></table></div>
+  {!groups.length&&!layoutIssue&&<p>No biological samples match this view. Check sample roles or choose another run.</p>}
+  {technical.length>0&&<div className="setup-qc-note"><strong>QC / no-template controls</strong><span>{technical.map(row=>row.name).join(', ')}</span><p>Kept for quality review and excluded from expression calculations. These are separate from scrambled comparison controls.</p></div>}
+  <details className="sample-details-editor setup-advanced"><summary>Individual samples &amp; optional fields</summary>
+   <p>Use this editor for individual corrections, cell lines, time points, replicate labels and biological-unit IDs. Dose values are in nM: 0.05 µM = 50 nM.</p>
+   <div className="mapping-toolbar"><label>Find sample<input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Original sample name…"/></label><button className="quiet-button" onClick={()=>setSelected(visibleRows.map(row=>row.key))}>Select visible ({visibleRows.length})</button>{selected.length>0&&<button className="text-button" onClick={()=>setSelected([])}>Clear selection</button>}</div>
+   {selected.length>0&&<div className="mapping-bulk"><strong>{selected.length} selected</strong><label>Set field<select aria-label="Bulk field" value={bulkField} onChange={event=>{setBulkField(event.target.value);setBulkValue(event.target.value==='role'?'biological':event.target.value==='time_unit'?'day':'')}}><option value="condition">Treatment / condition</option><option value="series">Time-course label</option><option value="cell_line">Cell line</option><option value="confluency">Confluency</option><option value="concentration_nm">Concentration (nM)</option><option value="timepoint">Time</option><option value="time_unit">Time unit</option><option value="role">Sample role</option></select></label><label>Value{bulkField==='role'?<select aria-label="Bulk value" value={bulkValue} onChange={event=>setBulkValue(event.target.value)}><option value="biological">Sample</option><option value="technical_control">QC / no-template control</option></select>:bulkField==='time_unit'?<select aria-label="Bulk value" value={bulkValue} onChange={event=>setBulkValue(event.target.value)}><option value="day">Days</option><option value="hour">Hours</option></select>:<input aria-label="Bulk value" type={bulkField==='timepoint'||bulkField==='concentration_nm'?'number':'text'} step="any" value={bulkValue} onChange={event=>setBulkValue(event.target.value)}/>}</label><button className="quiet-button" disabled={(bulkField==='timepoint'||bulkField==='concentration_nm')&&bulkValue!==''&&(!Number.isFinite(Number(bulkValue))||(bulkField==='concentration_nm'&&Number(bulkValue)<0))} onClick={applyBulk}>Apply to selected</button></div>}
+   <div className="results-table-wrap"><table className="individual-samples-table"><thead><tr><th>Select</th><th>Original sample</th><th>Role</th><th>Concentration (nM)</th><th>Treatment / condition</th><th>Time-course label</th><th>Cell line</th><th>Confluency</th><th>Time</th><th>Unit</th><th>Replicate label</th><th>Biological unit ID</th></tr></thead><tbody>{visibleRows.map(row=>{
+    const m=metadata(row)
+    return <tr key={row.key}><td><input type="checkbox" aria-label={`Select ${row.name} in ${runName(row.run)}`} checked={selected.includes(row.key)} onChange={event=>setSelected(current=>event.target.checked?[...current,row.key]:current.filter(key=>key!==row.key))}/></td>
+     <td title={row.name}>{withoutPrefix(row.name,prefix)}{(experiment.parsed_summary?.runs?.length??0)>1&&<small>{runName(row.run)}</small>}</td>
+     <td><select aria-label={`Role for instance ${row.key}`} value={m.role??'biological'} onChange={event=>editIndividual(row.key,{role:event.target.value as 'biological'|'technical_control'})}><option value="biological">Sample</option><option value="technical_control">QC / no-template control</option></select></td>
+     <td><input aria-label={`Concentration (nM) for instance ${row.key}`} type="number" min="0" step="any" value={m.concentration_nm??''} onChange={event=>editIndividual(row.key,{concentration_nm:event.target.value===''?null:Number(event.target.value)})}/></td>
+     <td><input aria-label={`Condition for instance ${row.key}`} value={m.condition} onChange={event=>editIndividual(row.key,{condition:event.target.value})}/></td>
+     <td><input aria-label={`Series for instance ${row.key}`} value={m.series} onChange={event=>editIndividual(row.key,{series:event.target.value})}/></td>
+     <td><input aria-label={`Cell line for instance ${row.key}`} value={sampleFactors(m).cell_line} onChange={event=>editIndividual(row.key,{cell_line:event.target.value})}/></td>
+     <td><input aria-label={`Confluency for instance ${row.key}`} value={sampleFactors(m).confluency} onChange={event=>editIndividual(row.key,{confluency:event.target.value})}/></td>
+     <td><input aria-label={`Time for instance ${row.key}`} type="number" step="any" value={m.timepoint??''} onChange={event=>editIndividual(row.key,{timepoint:event.target.value===''?null:Number(event.target.value)})}/></td>
+     <td><select aria-label={`Time unit for instance ${row.key}`} value={m.time_unit} onChange={event=>editIndividual(row.key,{time_unit:event.target.value as 'day'|'hour'})}><option value="day">Days</option><option value="hour">Hours</option></select></td>
+     <td><input aria-label={`Replicate for instance ${row.key}`} value={m.replicate} onChange={event=>editIndividual(row.key,{replicate:event.target.value})}/></td>
+     <td><input aria-label={`Biological unit for instance ${row.key}`} value={m.biological_unit_id??''} onChange={event=>editIndividual(row.key,{biological_unit_id:event.target.value})}/></td>
+    </tr>
+   })}</tbody></table></div>
+  </details>
+  {children}
+  {(error||issues.length>0)&&<div className="setup-notice needs-input" role="alert">{error&&<p>{error}</p>}{issues.length>0&&<ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}</div>}
+  <footer className="setup-footer"><span role="status">{dirty?'Changes will be saved when you continue.':status||'Sample names suggest assignments; they do not establish biological independence.'}</span><div>{dirty&&<button className="text-button" onClick={discard}>Discard edits</button>}<button disabled={busy||issues.length>0} onClick={()=>void save()}>{busy?'Saving…':'Save and continue'}</button></div></footer>
+ </section>
 }

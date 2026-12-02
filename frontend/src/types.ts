@@ -1,6 +1,7 @@
 import type { StatisticalResult } from './StatisticsPanel'
+import type { AnalysisSetupDraft } from './setupSamples'
 
-export type SampleMetadata = { cell_line?: string|null; confluency?: string|null; condition: string; series: string; timepoint: number | null; time_unit: 'day' | 'hour'; replicate: string; biological_unit_id?: string; role?: 'biological'|'technical_control'|null }
+export type SampleMetadata = { cell_line?: string|null; confluency?: string|null; concentration_nm?: number|null; condition: string; series: string; timepoint: number | null; time_unit: 'day' | 'hour'; replicate: string; biological_unit_id?: string; role?: 'biological'|'technical_control'|null }
 
 export type ExperimentDesign = {time_origin: string; design_type: 'unknown'|'independent'|'paired'|'blocked'|'repeated'; experimental_unit: string; confirmed: boolean; reference_validation_note: string; efficiency_note: string}
 export type QualityFlag = {id:string; kind:'control_signal'|'technical_spread'; run_id:string; plate?:string|null; sample:string; sample_instance_id:string; assay:string; message:string; range:number|null; status:'needs_review'|'reviewed'; review?:{reason:string;at:string}; measurements:(RawRecord & {excluded_reason?:string})[]}
@@ -65,6 +66,8 @@ export type SampleRow = {
   delta_ct: number | null
   baseline_sample: string
   baseline_delta_ct: number
+  baseline_samples?: string[]
+  concentration_nm?: number|null
   delta_delta_ct: number | null
   fold_change: number | null
   log2fc: number | null
@@ -82,6 +85,9 @@ export type AnalysisResult = {
   reference_assays: string[]
   baseline_sample: string
   context_revision?: number
+  requires_concentration_review?: boolean
+  baseline_matching?: 'shared'|'concentration'
+  baseline_groups?: {concentration_nm:number|null;baseline_samples:string[];effective_baseline_samples:string[];baseline_delta_ct:number;baseline_note:string|null}[]
   profile_id?: string
   analysis_settings?: Record<string,unknown>
   sample_instances?: Record<string,SampleMetadata>
@@ -121,6 +127,7 @@ export type AnalysisTypeState = {type:AnalysisType; confirmed:boolean; stability
 export type LibrarySummary = {analysis_type?:AnalysisType;analysis_type_question?:boolean;assay_count:number;biological_sample_count:number;unresolved_count:number;unresolved_findings?:number;layout_issue_count?:number;reviewed_count:number;design_confirmed:boolean;analysis_state:"needs_recalculation"|"partial"|"saved"|"not_calculated";saved_result_count:number;outdated_result_count:number;gene_results?:GeneResult[]}
 
 export type Experiment = {
+  analysis_setup_drafts?:Record<string,AnalysisSetupDraft>
   created_at?: string
   library_summary?: LibrarySummary
   id: string

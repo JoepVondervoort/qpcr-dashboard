@@ -35,40 +35,14 @@ test('comparison controls are suggested conservatively and QC controls are never
  const unnamed=[{name:'drug.1',metadata:{condition:'drug',series:'drug',timepoint:null,role:'biological'}}]
  assert.deepEqual(setup.suggestedBaselineSamples(unnamed),[])
 })
-test('comparison preview reports matched controls and missing biological measurements per dose',()=>{
- const exp=experiment(),rows=setup.setupSamples(exp,exp.sample_instances).filter(row=>row.metadata.role!=='technical_control')
- const controls=setup.suggestedBaselineSamples(rows)
- const preview=setup.comparisonPreview(rows,controls,['SCN1A','GAPDH'])
- assert.deepEqual(preview.map(group=>group.controls.length),[2,2,2])
- assert.deepEqual(preview[1].missing,[{assay:'SCN1A',count:1}])
- assert.equal(preview[0].treatments[0].count,2)
- const missing=setup.comparisonPreview(rows,controls.filter(name=>!name.includes('150nM')),['SCN1A'])
- assert.equal(missing[1].controls.length,0)
- assert.equal(missing[0].controls.length,2)
-})
-test('comparison preview distinguishes missing control references from incomplete treatments at every dose',()=>{
- const exp=experiment()
- for(const record of exp.raw_records)if(record.sample.includes('Scrambled')&&record.sample.endsWith('.2')&&record.assay==='GAPDH'){
-  record.ct=null;record.status='undetermined'
- }
- const rows=setup.setupSamples(exp,exp.sample_instances).filter(row=>row.metadata.role!=='technical_control')
- const preview=setup.comparisonPreview(rows,setup.suggestedBaselineSamples(rows),['SCN1A','GAPDH'])
- assert.deepEqual(preview.map(group=>group.missingControls),Array(3).fill([{assay:'GAPDH',count:1}]))
- assert.deepEqual(preview[0].missingTreatments,[])
- assert.deepEqual(preview[1].missingTreatments,[{assay:'SCN1A',count:1}])
- assert.ok(preview.every(group=>group.missingControlValues.length===1&&group.missingControlValues[0].sample.includes('Scrambled')&&group.missingControlValues[0].assays[0]==='GAPDH'))
- const withoutReference=setup.comparisonPreview(rows,setup.suggestedBaselineSamples(rows),['SCN1A'])
- assert.ok(withoutReference.every(group=>group.missingControls.length===0))
- assert.deepEqual(withoutReference[1].missingTreatments,[{assay:'SCN1A',count:1}])
-})
-test('omitted and excluded reference wells cannot make a comparison control appear complete',()=>{
+test('missing measurements are counted per sample, and omitted or excluded wells do not count as measured',()=>{
  const exp=experiment(),name='MK25026_IMR90_LNP1_Scrambled_50nM.1'
  const wells=exp.raw_records.filter(record=>record.sample===name&&record.assay==='GAPDH')
  wells[0].omit=true;wells[1].measurement_id='excluded-reference'
  const rows=setup.setupSamples(exp,exp.sample_instances).filter(row=>row.metadata.role!=='technical_control')
- const preview=setup.comparisonPreview(rows,setup.suggestedBaselineSamples(rows),['SCN1A','GAPDH'],{'excluded-reference':'Reviewed failed well'})
- assert.deepEqual(preview[0].missingControlValues,[{sample:name,assays:['GAPDH']}])
- assert.deepEqual(preview[0].missingTreatments,[])
+ const reviewed={'excluded-reference':'Reviewed failed well'}
+ assert.deepEqual(setup.missingSampleMeasurements(rows,['GAPDH'],reviewed),[{sample:name,assays:['GAPDH']}])
+ assert.deepEqual(setup.missingMeasurements(rows,['SCN1A','GAPDH'],reviewed).sort((a,b)=>a.assay.localeCompare(b.assay)),[{assay:'GAPDH',count:1},{assay:'SCN1A',count:1}])
 })
 test('samples from distinct runs, time points and cell lines keep separate groups',()=>{
  const row={key:'a',run:'r',name:'s',metadata:{condition:'drug',series:'drug',timepoint:0,time_unit:'day',role:'biological',cell_line:'AF22'},records:[]}

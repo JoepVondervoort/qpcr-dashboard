@@ -3,7 +3,6 @@ import type {Experiment,SampleMetadata} from './types'
 import {sampleFactors} from './plotData'
 import {withoutPrefix} from './sampleNames'
 import {NameChecks,type ReplicateGroup} from './NameChecks'
-import {concentrationSetup} from './concentrations'
 import {missingMeasurements,sampleGroups,setupContext,setupPrefix,setupSamples,treatmentLabel,type SetupSample} from './setupSamples'
 
 type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;children?:ReactNode}
@@ -25,9 +24,8 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
  const visibleRows=rows.filter(row=>(runFilter==='all'||row.run===runFilter)&&row.name.toLowerCase().includes(query.toLowerCase()))
  const runName=(id:string)=>experiment.parsed_summary?.runs?.find(run=>run.id===id)?.name??id
  const biological=rows.filter(row=>metadata(row).role!=='technical_control')
- const missingDoses=[...new Set(biological.map(row=>row.run))].flatMap(run=>concentrationSetup(biological.filter(row=>row.run===run).map(row=>row.key),[],key=>metadata(rows.find(row=>row.key===key)!)).missing)
  const invalid=Object.values(labels).some(label=>!label.trim())||biological.some(row=>!metadata(row).condition.trim()||(metadata(row).concentration_nm!=null&&(!Number.isFinite(metadata(row).concentration_nm)||metadata(row).concentration_nm!<0)))
- const issues=[...(layoutIssue?[layoutIssue]:[]),...(invalid?['Enter a treatment name and a valid non-negative concentration for each edited group.']:[]),...(missingDoses.length?['Some samples need a concentration. Enter the dose in nM, or correct their role under Individual samples & optional fields.']:[])]
+ const issues=[...(layoutIssue?[layoutIssue]:[]),...(invalid?['Enter a treatment name and a valid non-negative concentration for each edited group.']:[])]
  const dirty=Object.keys(draft).length>0||replicateTouched
  function edit(keys:string[],patch:Partial<SampleMetadata>){onDirty?.(true);setError('');setDraft(current=>{const next={...current};for(const key of keys)next[key]={...current[key],...patch};return next})}
  function editIndividual(key:string,patch:Partial<SampleMetadata>){if(patch.condition!==undefined||patch.series!==undefined)setLabels({});edit([key],patch)}

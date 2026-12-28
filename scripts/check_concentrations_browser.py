@@ -133,9 +133,9 @@ def main():
                 expect(page.get_by_label('Use RPL32 as reference', exact=True)).to_be_checked()
                 expect(page.get_by_role('button', name='Save and continue', exact=True)).to_be_disabled()
                 expect(page.locator('.setup-summary')).to_contain_text('Every selected reference gene is required in each comparison control')
-                for row in page.locator('.concentration-matching tbody tr').all():
-                    expect(row).to_contain_text('Comparison controls: RPL32: no usable Ct in 1 control')
-                    assert 'Controls matched' not in row.inner_text()
+                for row in page.locator('.comparison-table tr[data-control]').all():
+                    expect(row).to_contain_text('Control: RPL32: no usable Ct in 1 sample')
+                    assert 'Ready' not in row.inner_text()
                 screenshot('-blocked-references')
                 chosen_references = ['GAPDH', 'c1orf43'] if args.workbook else ['GAPDH']
                 for gene in {r['assay'] for r in detail['raw_records']}:
@@ -144,16 +144,17 @@ def main():
                 if every_gene.is_visible():
                     every_gene.uncheck()
                     page.get_by_label('Target assay', exact=True).select_option('SCN1A')
-                expect(page.locator('.concentration-matching tbody tr')).to_have_count(3)
-                assert all('2 comparison controls' in text for text in page.locator('.concentration-matching tbody tr').all_text_contents())
+                expect(page.locator('.comparison-table tbody tr')).to_have_count(6)
+                expect(page.locator('.comparison-table tr[data-control]')).to_have_count(3)
                 expect(page.get_by_label('Statistical approach', exact=True)).not_to_be_visible()
-                # Remove one dose's controls: continuing must be blocked, never pooled.
-                selector.select_option('custom')
-                controls150 = [name for name, metadata in [(r['sample'], detail['sample_instances'][r['sample_instance_id']]) for r in detail['raw_records']] if metadata.get('concentration_nm') == 150 and 'Scrambled' in name]
-                for sample in set(controls150):
-                    page.get_by_label(f'Use {sample} as baseline', exact=True).uncheck()
-                expect(page.get_by_role('button', name='Save and continue', exact=True)).to_be_disabled()
-                expect(page.locator('.setup-summary')).to_contain_text('Select baseline controls at 150 nM')
+                # Another dose may be chosen as the control, but never without a warning.
+                row150 = page.locator('.comparison-table select').nth(1)
+                assert '150' in row150.get_attribute('aria-label')
+                dose50 = row150.locator('option').filter(has_text=re.compile(r'Scrambled.*50 ?nM')).first
+                row150.select_option(dose50.get_attribute('value'))
+                expect(page.locator('.comparison-table')).to_contain_text('Different concentration: 150 nM is compared with 50 nM')
+                expect(page.get_by_role('button', name='Save and continue', exact=True)).to_be_enabled()
+                expect(selector.locator('option:checked')).to_have_text('Chosen per condition')
                 choose_scrambled()
                 screenshot('-comparisons')
                 continue_setup()
@@ -173,7 +174,7 @@ def main():
                 expect(page.get_by_label('Use RPL32 as reference', exact=True)).not_to_be_checked()
                 assert 'Scrambled' in page.get_by_label('Compare treatments with', exact=True).locator('option:checked').inner_text()
                 continue_setup()
-                expect(page.locator('.analysis-review-facts')).to_contain_text('50 nM: 2 controls · 150 nM: 2 controls · 200 nM: 2 controls')
+                expect(page.locator('.analysis-review-facts')).to_contain_text('3 conditions compared with 3 controls')
                 screenshot('-review')
                 page.set_viewport_size({'width':390,'height':844})
                 assert page.evaluate('document.body.scrollWidth') <= 391
@@ -183,7 +184,7 @@ def main():
                 expect(page.locator('.status-bar')).to_contain_text('Expression saved', timeout=20000)
                 calculated = page.request.get(path).json()
                 result = calculated['analysis_result']
-                assert result['baseline_matching'] == 'concentration'
+                assert result['baseline_matching'] == 'condition'
                 assert len(result['baseline_groups']) == 3
                 assert all(len(group['effective_baseline_samples']) == 2 for group in result['baseline_groups'])
                 assert all(contrast['control_n'] == 2 for contrast in result['statistics']['comparisons'])
@@ -198,7 +199,7 @@ def main():
                 screenshot('-mobile-samples')
                 assert not errors, errors
                 browser.close()
-                print('Browser passed: grouped samples, failed-save recovery, suggested controls, matched doses, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
+                print('Browser passed: grouped samples, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
         finally:
             server.terminate()
             server.wait(timeout=15)

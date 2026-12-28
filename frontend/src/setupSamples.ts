@@ -1,13 +1,12 @@
 import type {Experiment,RawRecord,SampleMetadata} from './types'
 import {sampleAnnotation,sampleKey} from './plotData'
-import {concentrationLabel,sampleConcentration} from './concentrations'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
 import {findTime,withoutTime} from './timeTokens'
 
 export type SetupSample={key:string;run:string;name:string;metadata:SampleMetadata;records:RawRecord[]}
 export type SetupGroup={key:string;run:string;metadata:SampleMetadata;samples:SetupSample[]}
 export type ControlChoice={key:string;label:string;samples:string[]}
-export type AnalysisSetupDraft={analysisConfig:{targetAssay:string;referenceAssays:string[];baselineSample:string};baselineSamples:string[];excludedSamples:Record<string,string>;hitThreshold:number;statisticsMethod:string;assumptionsConfirmed:boolean;analyseAll?:boolean;context_revision?:number}
+export type AnalysisSetupDraft={analysisConfig:{targetAssay:string;referenceAssays:string[];baselineSample:string};baselineSamples:string[];comparisonControls?:Record<string,string[]>;excludedSamples:Record<string,string>;hitThreshold:number;statisticsMethod:string;assumptionsConfirmed:boolean;analyseAll?:boolean;context_revision?:number}
 export function readSetupDraft(experiment:Experiment,run:string):AnalysisSetupDraft|null {
  try{
   const value=experiment.analysis_setup_drafts?.[run]
@@ -59,7 +58,7 @@ export function suggestedBaselineSamples(rows:SetupSample[]):string[] {
  const biological=rows.filter(row=>row.metadata.role!=='technical_control')
  const zero=biological.filter(row=>row.metadata.timepoint===0)
  if(zero.length)return zero.map(row=>row.name)
- return biological.filter(row=>/scrambl|scrb|scrbl/i.test(row.metadata.condition+' '+row.name)).map(row=>row.name)
+ return biological.filter(row=>/scra?m?b/i.test(row.metadata.condition+' '+row.name)).map(row=>row.name)
 }
 export function missingSampleMeasurements(rows:SetupSample[],assays?:string[],exclusions:Record<string,string>={}):{sample:string;assays:string[]}[] {
  return rows.flatMap(row=>{
@@ -71,20 +70,4 @@ export function missingMeasurements(rows:SetupSample[],assays?:string[],exclusio
  const missing=new Map<string,number>()
  for(const row of missingSampleMeasurements(rows,assays,exclusions))for(const assay of row.assays)missing.set(assay,(missing.get(assay)??0)+1)
  return [...missing].map(([assay,count])=>({assay,count}))
-}
-export function comparisonPreview(rows:SetupSample[],baselines:string[],assays:string[],exclusions:Record<string,string>={}) {
- const controls=new Set(baselines),doses=[...new Set(rows.map(row=>sampleConcentration(row.name,row.metadata)))].sort((a,b)=>(a??-1)-(b??-1))
- const matched=doses.some(dose=>dose!=null)
- return (matched?doses:[null]).map(dose=>{
-  const members=rows.filter(row=>!matched||sampleConcentration(row.name,row.metadata)===dose)
-  const treatment=members.filter(row=>!controls.has(row.name)),baseline=members.filter(row=>controls.has(row.name))
-  const prefix=setupPrefix(rows)
-  return {key:dose==null?'shared':String(dose),dose,label:dose==null?'All included samples':concentrationLabel(dose),
-   treatments:sampleGroups(treatment).map(group=>({key:group.key,label:treatmentLabel(group.metadata,prefix),context:setupContext(group.metadata),count:group.samples.length})),
-   controls:baseline.map(row=>row.name),controlLabels:[...new Set(baseline.map(row=>treatmentLabel(row.metadata,prefix)))],
-   missing:missingMeasurements(members,assays,exclusions),
-   missingTreatments:missingMeasurements(treatment,assays,exclusions),
-   missingControls:missingMeasurements(baseline,assays,exclusions),
-   missingControlValues:missingSampleMeasurements(baseline,assays,exclusions)}
- })
 }

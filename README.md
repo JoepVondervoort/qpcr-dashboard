@@ -211,12 +211,14 @@ npm --prefix frontend run lint
 npm --prefix frontend run build
 ```
 
-An end-to-end browser test uses synthetic data, temporary storage and free ports:
+End-to-end browser tests use synthetic data, temporary storage and free ports:
 
 ```bash
 python -m pip install playwright
 python -m playwright install chromium
 python scripts/check_import_browser.py
+python scripts/check_concentrations_browser.py
+python scripts/check_replicates_browser.py
 ```
 
 Options: `--packaged` runs the same checks through the `qpcr-workbench` launcher
@@ -244,7 +246,7 @@ To open the data of a development checkout with the installed app, run
 | `backend/app.py` | HTTP API and SQLite storage |
 | `backend/__main__.py` | The `qpcr-workbench` launcher |
 | `frontend/` | React and TypeScript interface (Vite) |
-| `scripts/` | End-to-end browser test |
+| `scripts/` | End-to-end browser tests |
 | `docs/` | User guide and development roadmap |
 
 **Research data.** Research workbooks, PDFs, local databases, uploads and backups

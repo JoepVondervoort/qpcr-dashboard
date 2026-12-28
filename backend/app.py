@@ -24,7 +24,8 @@ from backend import APP_NAME, __version__
 from backend.qpcr_engine import import_qpcr_file, summarize_results
 from backend.qpcr_engine.sample_roles import is_technical_control
 from backend.qpcr_engine.sample_metadata import infer_sample_metadata, analysis_group
-from backend.qpcr_engine.concentrations import baseline_partitions, infer_concentration, mark_concentration_review, requires_concentration_review
+from backend.qpcr_engine.comparisons import FAMILIES, all_controls, plan_comparisons
+from backend.qpcr_engine.concentrations import infer_concentration, mark_concentration_review, requires_concentration_review
 from backend.qpcr_engine.statistics import holm
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
@@ -33,6 +34,8 @@ from backend.qpcr_engine.plates import add_plates_to_run, check_new_plates, comb
 from backend.qpcr_engine.layout import (UNASSIGNED_SAMPLE, analysable_assays, apply_layout, confirmation, confirmations_on_plate,
                                         layout_checks, open_layout_questions, reopened_reviews)
 from backend.qpcr_engine.layout_guess import suggest_layouts
+from backend.qpcr_engine.replicate_split import (MAX_WELLS_PER_CULTURE, WELLS_PER_CULTURE, active_splits, apply_splits, confirm_splits,
+                                                 suggest_splits, undo_splits)
 from backend.qpcr_engine.sample_numbering import active_auto_layouts, apply_suggestions, numbering_problem, undo_numbering
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -187,6 +190,8 @@ class AnalysisRequest(BaseModel):
     reference_assays: list[str] = Field(min_length=1)
     baseline_sample: str = ""
     baseline_samples: list[str] = Field(default_factory=list)
+    # Condition -> the control samples that define 1x for it. Without it, controls are matched by concentration.
+    comparison_controls: dict[str, list[str]] = Field(default_factory=dict)
     sample_groups: dict[str, str] = Field(default_factory=dict)
     excluded_samples: list[str] = Field(default_factory=list)
     technical_control_samples: list[str] | None = None
@@ -218,11 +223,16 @@ def resolved_sample_metadata(records: list[dict[str, Any]], overrides: dict[str,
 
 def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, allow_draft: bool = False) -> dict[str, Any]:
     metadata = experiment["metadata"]
+    if payload.comparison_controls:
+        payload.baseline_samples = all_controls(payload.comparison_controls)
     design = metadata.get("experiment_design", ExperimentDesign().model_dump())
     if payload.experiment_design and payload.experiment_design.model_dump() != design:
         raise HTTPException(status_code=409, detail="Save the experimental design before analysis; the request differs from the experiment's recorded design.")
     if payload.statistics_method != "descriptive" and not (design["confirmed"] and design["design_type"] == "independent" and design["experimental_unit"].strip() and design["time_origin"].strip()):
         raise HTTPException(status_code=422, detail="Inferential tests require a confirmed independent-group design, experimental unit and time origin. Paired, blocked and repeated designs currently support descriptive results only.")
+    assumed = [s["sample"] for s in experiment.get("replicate_splits", []) if s["run_id"] == payload.run_id and not s["confirmed"]]
+    if payload.statistics_method != "descriptive" and assumed:
+        raise HTTPException(status_code=422, detail=f"Confirm the replicates before testing: the workbench assumed which wells are separate cultures for {', '.join(assumed)}. The number of cultures sets n, and so the p-value.")
     excluded = payload.excluded_measurements if payload.excluded_measurements is not None else metadata.get("measurement_exclusions", {})
     if not allow_draft and excluded != metadata.get('measurement_exclusions',{}):
         raise HTTPException(status_code=409,detail="Save the well exclusions in QC review before creating a saved analysis. Use preview for unsaved changes.")
@@ -258,6 +268,7 @@ def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, al
     qc = assess_quality(run_records, excluded, metadata.get('qc_decisions',{}), metadata.get('spread_threshold',1.0), {k:v.get('role') for k,v in annotations.items()})
     config = {'run_id':payload.run_id,'references':sorted(payload.reference_assays),
       'baseline':sorted(payload.baseline_samples or ([payload.baseline_sample] if payload.baseline_sample else [])),
+      **({'comparison_controls':{k:sorted(v) for k,v in payload.comparison_controls.items()}} if payload.comparison_controls else {}),
       'groups':{k:v for k,v in payload.sample_groups.items() if v and k not in payload.technical_control_samples and k not in payload.excluded_samples},
       'sample_instances':{k:v for k,v in annotations.items() if any(sample_instance_id(r['run_id'],r['sample'])==k for r in run_records)},
       'excluded_samples':sorted(payload.excluded_samples),'excluded_measurements':excluded,
@@ -491,6 +502,22 @@ def _number_clear_layouts(records: list[dict[str, Any]], metadata: dict[str, Any
         return records, {**metadata, "numbering_problem": numbering_problem(error, clear)}
 
 
+def _split_shared_names(records: list[dict[str, Any]], metadata: dict[str, Any], is_control, now: str,
+                        plates: set[tuple[str, str | None]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Names on the wells of several cultures become replicates on import, four wells each; plates limits it to new plates.
+
+    When that cannot be done the plates import as they are, and the plate layout asks which samples share a name.
+    """
+    splits = [s for s in suggest_splits(records, is_control, metadata) if s["clear"] and (plates is None or (s["run_id"], s["plate"]) in plates)]
+    if not splits:
+        return records, metadata
+    try:
+        return apply_splits(records, metadata, splits, is_control, now)
+    except ValueError:
+        logger.exception("Splitting shared sample names on import failed; the names stay shared.")
+        return records, metadata
+
+
 @app.post("/api/projects/{project_id}/upload")
 async def upload_experiment(project_id: str, file: Annotated[UploadFile | None, File()] = None, name: Annotated[str, Form()] = "",
                             files: Annotated[list[UploadFile] | None, File()] = None, combine: Annotated[bool, Form()] = False) -> dict[str, Any]:
@@ -518,6 +545,7 @@ async def upload_experiment(project_id: str, file: Annotated[UploadFile | None, 
     now = utc_now()
     records, metadata = _number_clear_layouts(records, {"source": stored[0]["name"], "warnings": warnings,
                                                         "source_files": _source_files(stored, now)}, now)
+    records, metadata = _split_shared_names(records, metadata, lambda record: is_technical_control(record["sample"]), now)
 
     with get_db() as conn:
         conn.execute(
@@ -592,7 +620,8 @@ def _merge_plates(row: sqlite3.Row, stored: list[dict[str, Any]], combine_into: 
             raise ValueError("The run to combine with is not part of this experiment.")
         decisions = _plate_scoped_decisions(decisions, records, target)
         metadata = {**metadata, "layout_confirmations": confirmations_on_plate(metadata.get("layout_confirmations", []), target),
-                    "auto_layouts": confirmations_on_plate(metadata.get("auto_layouts", []), target)}
+                    "auto_layouts": confirmations_on_plate(metadata.get("auto_layouts", []), target),
+                    "replicate_splits": confirmations_on_plate(metadata.get("replicate_splits", []), target)}
         merged, merged_runs = add_plates_to_run(records, runs, combine_into, new_records, new_runs, _role_checker(records, metadata))
     else:
         merged, merged_runs = [*records, *new_records], [*runs, *new_runs]
@@ -604,6 +633,8 @@ def _merge_plates(row: sqlite3.Row, stored: list[dict[str, Any]], combine_into: 
                         "audit_events": [*metadata.get("audit_events", []), event]}
     updated_summary = {**summary, "record_count": len(merged), "runs": merged_runs, "warnings": [*summary.get("warnings", []), *warnings],
                        "files": [*summary.get("files", [row["original_filename"]] if row["original_filename"] else []), *file_names]}
+    added = {(combine_into, run["name"]) if combine_into else (run["id"], None) for run in new_runs}
+    merged, updated_metadata = _split_shared_names(merged, updated_metadata, _role_checker(merged, updated_metadata), now, added)
     return merged, updated_summary, updated_metadata
 
 
@@ -660,6 +691,8 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
         "layout_confirmations": [c for c in metadata.get('layout_confirmations', []) if isinstance(c, dict)],
         "layout_suggestions": suggestions,
         "auto_layouts": active_auto_layouts(records, metadata),
+        "replicate_splits": active_splits(records, metadata),
+        "split_suggestions": suggest_splits(records, _annotated_control(annotations), metadata),
         # Why the numbering on import failed, while the plates are still unnumbered.
         "numbering_problem": metadata.get("numbering_problem") if suggestions else None,
         "context_revision": metadata.get('context_revision',0),
@@ -694,6 +727,7 @@ def analyze_experiment(
             baseline_sample=payload.baseline_sample,
             run_id=payload.run_id,
             baseline_samples=payload.baseline_samples,
+            comparison_controls=payload.comparison_controls,
             sample_groups=payload.sample_groups,
             excluded_samples=payload.excluded_samples,
             technical_control_samples=payload.technical_control_samples,
@@ -750,7 +784,7 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
     for target in targets:
         try:
             summary = summarize_results(records, target_assay=target, reference_assays=payload.reference_assays,
-                baseline_sample=payload.baseline_sample, baseline_samples=payload.baseline_samples, run_id=payload.run_id,
+                baseline_sample=payload.baseline_sample, baseline_samples=payload.baseline_samples, comparison_controls=payload.comparison_controls, run_id=payload.run_id,
                 sample_groups=payload.sample_groups, excluded_samples=payload.excluded_samples,
                 technical_control_samples=payload.technical_control_samples, excluded_measurements=context["excluded_measurements"], hit_threshold=payload.hit_threshold,
                 statistics_method=payload.statistics_method, assumptions_confirmed=payload.assumptions_confirmed,
@@ -778,7 +812,7 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
                 batch_errors=failures, exclusion_reasons=payload.exclusion_reasons,
                 sample_metadata=annotations)
             statistics = summary["statistics"]
-            statistics["family"] = "All target-assay / condition contrasts in this batch versus concentration-matched baseline samples (one run)" if summary.get('baseline_matching') == 'concentration' else "All target-assay / condition contrasts in this batch versus the selected baseline samples (one run)"
+            statistics["family"] = f"All target-assay / condition contrasts in this batch {FAMILIES[summary['baseline_matching']]} (one run)"
             statistics["batch_planned_comparison_count"] = len(pvalues)
             statistics["adjustment"] = "Holm across all targets in this batch"
             settings = payload.model_dump()
@@ -841,14 +875,14 @@ def save_analysis_setup(project_id: str, experiment_id: str, payload: AnalysisSe
     if payload.statistics_method == 'welch' and not payload.assumptions_confirmed:
         raise HTTPException(status_code=422, detail='Confirm the independent-group test assumptions before continuing.')
     try:
-        baseline_partitions(sorted(names - controls - excluded), baselines,
-                            run_sample_metadata(records, context['sample_instances'], payload.run_id))
+        plan_comparisons(sorted(names - controls - excluded), baselines, payload.sample_groups, payload.comparison_controls,
+                         run_sample_metadata(records, context['sample_instances'], payload.run_id))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     metadata = experiment['metadata']
     metadata['analysis_setup_drafts'] = {**metadata.get('analysis_setup_drafts', {}), payload.run_id: {
         'analysisConfig': {'targetAssay': payload.target_assay, 'referenceAssays': payload.reference_assays, 'baselineSample': payload.baseline_sample},
-        'baselineSamples': baselines, 'excludedSamples': {name: payload.exclusion_reasons[name] for name in excluded},
+        'baselineSamples': baselines, 'comparisonControls': payload.comparison_controls, 'excludedSamples': {name: payload.exclusion_reasons[name] for name in excluded},
         'hitThreshold': payload.hit_threshold, 'statisticsMethod': payload.statistics_method,
         'assumptionsConfirmed': payload.assumptions_confirmed, 'analyseAll': payload.analyse_all,
         'context_revision': experiment['context_revision'],
@@ -989,6 +1023,44 @@ def unnumber_samples(project_id: str, experiment_id: str) -> dict[str, Any]:
     return _change_numbering(project_id, experiment_id, undo_numbering)
 
 
+class ReplicateSplitRequest(BaseModel):
+    run_id: str
+    plate: str | None = None
+    samples: list[str] = Field(min_length=1, max_length=384)
+    wells_per_culture: int = Field(default=WELLS_PER_CULTURE, ge=1, le=MAX_WELLS_PER_CULTURE)
+
+
+class ReplicateConfirmRequest(BaseModel):
+    run_id: str
+
+
+@app.post("/api/projects/{project_id}/experiments/{experiment_id}/replicate-splits")
+def split_replicates(project_id: str, experiment_id: str, payload: ReplicateSplitRequest) -> dict[str, Any]:
+    """Read the wells under one name as separate cultures of this many qPCR wells; also changes an earlier split."""
+    def split(records, metadata, is_control, now):
+        plate = payload.plate or None
+        found = suggest_splits(records, is_control, metadata, wells_per_culture=payload.wells_per_culture, samples=payload.samples,
+                               run_id=payload.run_id, plate=plate)
+        failed = sorted(set(payload.samples) - {s["sample"] for s in found})
+        if failed:
+            raise ValueError(f"The wells of {', '.join(failed)} do not divide into two or more blocks of {payload.wells_per_culture} on the plate. "
+                             "Choose another number, or name these wells under Plate layout.")
+        return apply_splits(records, metadata, found, is_control, now)
+    return _change_numbering(project_id, experiment_id, split)
+
+
+@app.post("/api/projects/{project_id}/experiments/{experiment_id}/replicate-splits/confirm")
+def confirm_replicate_splits(project_id: str, experiment_id: str, payload: ReplicateConfirmRequest) -> dict[str, Any]:
+    return _change_numbering(project_id, experiment_id,
+                             lambda records, metadata, is_control, now: (records, confirm_splits(records, metadata, payload.run_id, now)))
+
+
+@app.delete("/api/projects/{project_id}/experiments/{experiment_id}/replicate-splits")
+def undo_replicate_splits(project_id: str, experiment_id: str, run_id: str) -> dict[str, Any]:
+    return _change_numbering(project_id, experiment_id,
+                             lambda records, metadata, is_control, now: undo_splits(records, metadata, run_id, is_control, now))
+
+
 @app.patch("/api/projects/{project_id}/experiments/{experiment_id}")
 def rename_experiment(project_id: str, experiment_id: str, payload: ExperimentRename) -> dict[str, Any]:
     """Display name only: the original filename, raw data and saved results are unchanged."""
@@ -1107,11 +1179,17 @@ def preview_well_exclusions(project_id:str,experiment_id:str,payload:WellPreview
     request=AnalysisRequest(**settings);context=analysis_context(experiment,request,allow_draft=True)
     try:
         result=summarize_results(experiment['raw_records'],target_assay=request.target_assay,reference_assays=request.reference_assays,
-          baseline_sample=request.baseline_sample,baseline_samples=request.baseline_samples,run_id=request.run_id,sample_groups=request.sample_groups,
+          baseline_sample=request.baseline_sample,baseline_samples=request.baseline_samples,comparison_controls=request.comparison_controls,run_id=request.run_id,sample_groups=request.sample_groups,
           excluded_samples=request.excluded_samples,technical_control_samples=request.technical_control_samples,excluded_measurements=context['excluded_measurements'],hit_threshold=request.hit_threshold,
           sample_metadata=run_sample_metadata(experiment['raw_records'],context['sample_instances'],request.run_id))
     except ValueError as error:raise HTTPException(status_code=422,detail=str(error)) from error
     return {'current':current,'preview':result,'saved':False,'note':'Descriptive normalization preview only; no statistical inference or saved analysis is changed.'}
+
+
+def _moved_controls(settings: dict[str, Any], groups: dict[str, str]) -> dict[str, list[str]]:
+    """The saved control of each condition, under the names the conditions have now."""
+    chosen, before = settings.get("comparison_controls") or {}, settings.get("sample_groups", {})
+    return {groups[sample]: chosen[label] for sample, label in before.items() if label in chosen and groups.get(sample)}
 
 
 @app.post("/api/projects/{project_id}/experiments/{experiment_id}/rebuild")
@@ -1138,6 +1216,7 @@ def rebuild_saved_analyses(project_id: str, experiment_id: str) -> dict[str, Any
             previous=settings.get('instance_metadata',{}).get(key)
             changed=any(previous.get(k)!=current.get(k) for k in ['condition','series','timepoint','time_unit','concentration_nm']) if previous else key in experiment['metadata'].get('sample_instances',{})
             groups[r['sample']]=analysis_group(current) if changed or r['sample'] not in settings.get('sample_groups',{}) else settings['sample_groups'][r['sample']]
+        settings.update(comparison_controls=_moved_controls(settings,groups))
         settings.update(target_assays=targets,sample_groups=groups,instance_metadata=experiment['sample_instances'],sample_metadata={},
           experiment_design=experiment['experiment_design'],excluded_measurements=experiment['measurement_exclusions'],technical_control_samples=None)
         try:

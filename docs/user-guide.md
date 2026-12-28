@@ -180,12 +180,31 @@ above the plate map:
 - **Wells without a sample name.** They are left out of the analysis until you name
   them. When no well of a run is named, nothing can be normalized yet.
 - **One name on more wells than one sample's replicates.** Technical replicates are
-  two to four wells per gene. A name on more wells, for example "Rb005" on 48 wells of
-  every gene, usually means that several samples share a placeholder. Name the
-  separate samples, or choose **They are replicates of one sample** if that is what
-  they are. Normalization waits until you do one or the other.
+  two to four wells per gene. When several conditions each have one name on more wells,
+  the workbench splits them into cultures (see **Biological replicates** below). When it
+  cannot, or when one name such as "Rb005" covers the whole plate, name the separate
+  samples, or choose **They are replicates of one sample** if that is what they are.
+  Normalization waits until you do one or the other.
 - **The same sample and gene on two plates of a combined run.** Give the sample a
   different name on one of the plates; wells are never pooled across plates.
+
+**Biological replicates.** Often every well of a condition has the same name, while the
+wells are separate cultures that were each pipetted into a few qPCR wells. On import, the
+workbench reads such a name as cultures of 4 qPCR wells each, from their position on the
+plate, and names them `.1`, `.2`, `.3`. Twelve wells of `75 nM p21` become 3 cultures.
+Each culture is one point in the figures, and the number of cultures is n.
+
+This is an assumption, and the workbench says so until you answer:
+
+- **This is correct** confirms it. Fold changes do not wait for this; significance tests do,
+  because n decides the p-value.
+- **Change the replicates** sets another number of qPCR wells per culture for a condition,
+  lets you move individual wells in the plate layout, or undoes the split. Changing the
+  split withdraws the confirmation for that condition.
+
+Names whose wells do not divide evenly are left for you to name. More than 6 cultures under
+one name are offered, never assumed. Names that already end in a replicate number are not
+split.
 
 There are four ways to name samples. Each shows the result on the plate as a draft;
 **Save layout** keeps it.
@@ -298,30 +317,31 @@ It lists missing measurements in treatments separately: those treatments remain
 incomplete without preventing other complete treatments from being calculated.
 The app never silently drops a reference gene or a failed comparison control.
 
-**Compare treatments with** provides one choice per treatment group across doses.
-Day-0 samples, or scrambled samples when there is no day 0, are suggested when
-recognized. Check that the suggestion represents the intended experimental control.
-Use **Choose individual comparison controls** for a custom selection. QC /
-no-template controls are kept separate and cannot be comparison controls.
+**What each condition is compared with.** The table has one row per condition. Its
+**Compare with** choice is the control that defines 1× for that condition. The workbench
+fills it in where the names make it clear:
 
-**Concentration-matched controls.** Explicit molar units in sample names (for
-example `50nM`, `150 nM` or `0.05 µM`) are read into **Concentration (nM)** in
-**Check samples**. Correct a dose for a group or an individual sample there. Bare
-numbers without units are not guessed as concentrations.
+- day-0 samples, or scrambled samples (`scrambled`, `scrmbl`, `scrb`) when there is no day 0;
+- at the same concentration, when the control was measured at several concentrations;
+- `CMV - DOX` for `CMV + DOX`: the same name with a minus instead of a plus.
 
-The **Comparison preview** shows the treatments and selected controls for each
-dose, with sample counts and missing-measurement warnings. When concentration
-data are present, every included biological sample needs a concentration and
-selected controls at that same concentration. SCN1A at 50 nM uses only the
-selected scrambled controls at 50 nM; 150 and 200 nM have their own baselines.
-Missing doses or unmatched controls block continuation until corrected or the
-affected samples are excluded with reasons under **Advanced settings**.
+Every row can be changed. **Compare treatments with** above the table fills in all rows at
+once. **Several conditions or individual samples…** chooses control samples one by one. A
+condition used as a control defines its own 1×, so it cannot be compared with another
+condition at the same time. A row without a clear control is left empty for you to choose.
+QC / no-template controls cannot be comparison controls.
+
+**Concentrations.** Explicit molar units in sample names (for example `50nM`, `150 nM` or
+`0.05 µM`) are read into **Concentration (nM)** in **Check samples**, where you can correct
+them. Bare numbers without units are not guessed as concentrations. A concentration is
+optional. You may compare a condition with a control at another concentration; the table, the
+result and its exports then say so.
 
 **Save and continue** saves the comparison choices in the experiment without
 calculating results. They are restored when the experiment is reopened, as long
 as its sample mapping, QC and design revision has not changed. The final
 **Review & calculate** screen shows the genes, references, statistics method and
-control counts for each dose. **Calculate expression** explicitly creates a new
+control of each condition. **Calculate expression** explicitly creates a new
 saved result; previous calculations remain in History.
 
 Statistical tests, design confirmations, the fold-change threshold and sample
@@ -348,7 +368,9 @@ time point of the same series at which it is detected in every sample. Earlier t
 points get no fold change for that gene. The figure, its readout and its exports
 say which baseline was used and why. This needs time points in the sample mapping;
 without them, or when no later time point qualifies, the target is reported as not
-normalizable. A missing reference gene at the baseline is never handled this way.
+normalizable. A missing reference gene at the baseline is never handled this way. When
+conditions have different controls, a control that lacks the target affects only the
+conditions compared with it; they get no fold change, with the reason.
 
 **Partly detected wells.** When only some technical wells of a sample are detected,
 its mean uses the detected wells. The readout beside the figure lists these samples
@@ -366,9 +388,7 @@ counts.
   LAD081 Excel workbook.
 - Every selected reference gene must be present for a sample to receive a
   normalized result.
-- The baseline is the mean ΔCt of the selected baseline biological samples at the
-  same concentration, or all selected baseline samples when the experiment has no
-  concentration data. This differs from normalizing to a single baseline sample.
+- The baseline is the mean ΔCt of the control samples chosen for the condition. This differs from normalizing to a single baseline sample.
 - Measurements from different runs are never combined, and biological replicates
   are not pooled automatically. Plates are only analyzed together when you combine
   them into one run, and a sample's wells are never pooled across plates.

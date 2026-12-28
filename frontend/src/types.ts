@@ -39,6 +39,9 @@ export type LayoutSuggestion = {run_id:string; plate:string|null; kind:'unnamed'
 /** A numbering that was applied and whose numbers are still on the plate; late lists only the open questions. */
 export type AutoLayout = Pick<LayoutSuggestion,'run_id'|'plate'|'kind'|'wells'|'samples'|'shape'|'numbering'|'summary'|'doubts'|'late'> & {at:string}
 
+/** One name on the wells of several cultures, read as biological replicates from the plate position. */
+export type ReplicateSplit = {run_id:string; plate:string|null; sample:string; wells:Record<string,string>; cultures:number; wells_per_culture:number; wells_per_gene:number; shape:[number,number]; basis:string; edited?:boolean; confirmed?:boolean}
+
 export type Run = {
   id: string
   name: string
@@ -65,7 +68,8 @@ export type SampleRow = {
   reference_ct_mean: number | null
   delta_ct: number | null
   baseline_sample: string
-  baseline_delta_ct: number
+  baseline_delta_ct: number | null
+  comparison_problem?: string | null
   baseline_samples?: string[]
   concentration_nm?: number|null
   delta_delta_ct: number | null
@@ -86,8 +90,11 @@ export type AnalysisResult = {
   baseline_sample: string
   context_revision?: number
   requires_concentration_review?: boolean
-  baseline_matching?: 'shared'|'concentration'
-  baseline_groups?: {concentration_nm:number|null;baseline_samples:string[];effective_baseline_samples:string[];baseline_delta_ct:number;baseline_note:string|null}[]
+  baseline_matching?: 'shared'|'concentration'|'condition'
+  /** Condition -> control samples, when the scientist chose them per condition. */
+  comparison_controls?: Record<string,string[]>
+  comparison_warnings?: string[]
+  baseline_groups?: {concentration_nm:number|null;baseline_samples:string[];effective_baseline_samples:string[];baseline_delta_ct:number|null;baseline_note:string|null;control?:string;problem?:string|null}[]
   profile_id?: string
   analysis_settings?: Record<string,unknown>
   sample_instances?: Record<string,SampleMetadata>
@@ -146,6 +153,9 @@ export type Experiment = {
   layout_checks?: LayoutCheck[]
   layout_confirmations?: LayoutConfirmation[]
   layout_suggestions?: LayoutSuggestion[]
+  replicate_splits?: ReplicateSplit[]
+  /** Shared names that could be split but were not, for example because there are many cultures. */
+  split_suggestions?: ReplicateSplit[]
   auto_layouts?: AutoLayout[]
   /** Why numbering on import failed, and how to import the plates so that it works. */
   numbering_problem?: string | null

@@ -34,7 +34,7 @@ def holm(p_values: list[float]) -> list[float]:
 
 
 def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], baselines: list[str],
-                     threshold: float, method: str, confirmed: bool) -> dict[str, Any]:
+                     threshold: float, method: str, confirmed: bool, family: str) -> dict[str, Any]:
     if method not in {"descriptive", "welch"}:
         raise ValueError("Supported statistics modes are descriptive and welch; paired/repeated designs require a different model.")
     if method == "welch" and not confirmed:
@@ -51,19 +51,18 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         if any(membership) and not all(membership):
             raise ValueError(f"Condition '{label}' mixes baseline and treatment samples. Give controls their own condition.")
     by_sample = {r["sample"]: r for r in rows}
-    matched = any(r.get("concentration_nm") is not None for r in rows)
-    multiple_doses = len({r.get("concentration_nm") for r in rows}) > 1
+    separate_controls = len({tuple(sorted(r.get("baseline_samples", baselines))) for r in rows}) > 1
     all_controls = [r["delta_ct"] for r in rows if r["sample"] in baseline_set and r["delta_ct"] is not None]
     summaries = []
     comparisons = []
     for label, members in groups.items():
         group_baseline = members[0].get("baseline_samples", baselines)
         if any(set(r.get("baseline_samples", baselines)) != set(group_baseline) for r in members):
-            raise ValueError(f"Condition '{label}' mixes samples with different baseline controls. Keep concentrations separate.")
+            raise ValueError(f"Condition '{label}' mixes samples with different baseline controls. Keep them in separate conditions.")
         controls = [by_sample[s]["delta_ct"] for s in group_baseline if by_sample[s]["delta_ct"] is not None]
         valid = [r for r in members if r["delta_ct"] is not None]
         values = [r["delta_ct"] for r in valid]
-        folds = [r["fold_change"] for r in valid]
+        folds = [r["fold_change"] for r in valid if r["fold_change"] is not None]
         is_baseline = all(r["sample"] in baseline_set for r in members)
         summaries.append({"condition": label, "samples": [r["sample"] for r in members],
                           "n": len(valid), "incomplete_n": len(members)-len(valid),
@@ -79,7 +78,10 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
                                       "baseline_samples": group_baseline, "concentration_nm": members[0].get("concentration_nm"),
                                       "status": "not_tested", "p_value": None, "adjusted_p_value": None,
                                       "reason": "Descriptive mode: confirm the study design before choosing inference."}
-        if method == "welch":
+        problem = members[0].get("comparison_problem")
+        if problem:
+            comparison["reason"] = problem
+        elif method == "welch":
             comparison["reason"] = "At least two complete biological samples per group are required."
             if len(values)>=2 and len(controls)>=2:
                 if len(set(values)) == 1 and len(set(controls)) == 1:
@@ -108,9 +110,9 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         if c["status"] == "tested":
             c["adjusted_p_value"] = p
     return {"method": method, "software": f"SciPy {scipy.__version__}", "alpha": 0.05,
-            "adjustment": "Holm", "family": "All non-baseline conditions in this analysis versus concentration-matched baseline samples" if matched else "All non-baseline conditions in this analysis versus the selected baseline samples",
+            "adjustment": "Holm", "family": family,
             "planned_comparison_count": len(comparisons), "tested_comparison_count": len(tested),
-            "design_confirmed": confirmed, "control_normality": {"status": "not_assessable", "p_value": None, "reason": "Controls at different concentrations are diagnosed separately, never pooled; see each baseline condition."} if multiple_doses else normality(all_controls),
+            "design_confirmed": confirmed, "control_normality": {"status": "not_assessable", "p_value": None, "reason": "Controls of different comparisons are diagnosed separately, never pooled; see each baseline condition."} if separate_controls else normality(all_controls),
             "groups": summaries, "comparisons": comparisons,
             "warnings": diagnostic_warnings + ["Technical wells are averaged within biological samples and never counted as independent biological replicates.",
                          "These comparisons do not support paired, repeated-measure, nested or multi-factor designs.",

@@ -63,7 +63,7 @@ def baseline_partitions(samples: list[str], baselines: list[str], metadata: dict
 
 def requires_concentration_review(result: dict[str, Any] | None) -> bool:
     """Flag older shared-baseline results without rewriting any saved calculation."""
-    if not result or result.get("baseline_matching") == "concentration":
+    if not result or result.get("baseline_matching") in ("concentration", "condition"):
         return False
     annotations = result.get("sample_instances") or result.get("sample_metadata") or {}
     def dose(sample):

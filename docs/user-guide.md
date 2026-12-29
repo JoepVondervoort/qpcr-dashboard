@@ -731,6 +731,37 @@ so it does not depend on fonts installed on the computer.
 
 ## 10. Exports
 
+### All results in one Excel file
+
+**Download Excel**, at the top of an experiment, saves every gene and run in one file with three
+sheets:
+
+- **Summary**: one row per gene and condition, with its control, the number of cultures, fold change,
+  log2 fold change, the spread between cultures and, if you chose a test, the p-values.
+- **Replicates**: one row per gene and culture, with the wells, the Ct of every qPCR well and each step
+  to the fold change.
+- **Settings**: reference genes, controls, what was left out and why, the test, and what each column
+  means.
+
+Every step from Ct to fold change is a formula. Click a cell to see which cells it uses. If you change
+or remove a Ct in the file, every fold change that depends on it follows, also when the Ct belongs to a
+control. Rows that then differ from the app turn yellow, and **Settings** counts them. P-values are
+fixed values from the app: to update those, leave the well out in the app and recalculate.
+
+Colours show where a number comes from: blue is a Ct from your file, black is a formula, grey is a fixed
+value from the app. An empty fold change always has its reason under **Note**, which also says when
+results are out of date or the number of cultures has not been confirmed.
+
+Do not sort the **Replicates** sheet, because **Control ΔCt** points to the rows of the control cultures.
+Filtering is safe, and so is sorting **Summary**.
+
+The fold change in **Summary** is the geometric mean of the cultures, as in charts with a log₂ axis. A
+chart with a linear axis shows the ordinary mean, which is higher when cultures vary.
+
+To export an earlier calculation, choose **Excel** in its row in **History**.
+
+### Figures
+
 Each figure has an **Export** menu with:
 
 - **Vector SVG**, which stays sharp at any size and can be edited;
@@ -751,15 +782,17 @@ exported.
 vector PDF. The page starts with the experiment's name, and printed panels keep their
 physical size.
 
-The experiment-level CSV and SVG exports refer to the latest analysis. Historical
-analyses have their own JSON export in **History**.
+### CSV and JSON
+
+**History** also has the latest result of one gene as CSV, and the results and settings of each saved
+gene as JSON.
 
 ## 11. Versions and recalculation
 
 Every calculation is saved as a new version with its settings and input hashes.
 **History** lists one row per calculation; calculating all genes at once counts as one
 row. Expand a row to open a gene's saved result or download its results and settings
-as JSON. Results saved by earlier releases are kept when the database is opened.
+as JSON, or download the whole calculation with **Excel**. Results saved by earlier releases are kept when the database is opened.
 
 Saved changes to the sample mapping, design or well exclusions increase the analysis
 revision. Existing results are then marked as out of date, and

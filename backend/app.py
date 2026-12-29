@@ -12,12 +12,13 @@ from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 from typing import Annotated, Any, Callable, Literal
+from urllib.parse import quote
 from xml.sax.saxutils import escape
 from zipfile import BadZipFile
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from backend import APP_NAME, __version__
@@ -30,7 +31,8 @@ from backend.qpcr_engine.concentrations import infer_concentration, mark_concent
 from backend.qpcr_engine.statistics import holm
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
-from backend.qpcr_engine.library import condition_results
+from backend.qpcr_engine.excel_export import MIME_TYPE, Export, MissingPackage, workbook_bytes
+from backend.qpcr_engine.library import condition_results, current_results
 from backend.qpcr_engine.plates import add_plates_to_run, check_new_plates, combine_all
 from backend.qpcr_engine.layout import (UNASSIGNED_SAMPLE, analysable_assays, apply_layout, confirmation, confirmations_on_plate,
                                         layout_checks, open_layout_questions, reopened_reviews)
@@ -315,15 +317,8 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
     is_control = _annotated_control(annotations)
     layout = layout_checks(records, is_control, metadata.get("layout_confirmations", []))
     kind = _analysis_type(experiment["name"], experiment["original_filename"], read_json_column(experiment["parsed_summary"]), records, metadata, is_control)
-    latest_profiles: dict[str, str] = {}
-    selected: dict[tuple[str, str], dict[str, Any]] = {}
-    for row in conn.execute("SELECT result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment["id"],)):
-        result = read_json_column(row["result_json"])
-        run = result.get("run_id", "")
-        profile = result.get("profile_id") or canonical_hash([result.get("reference_assays"), result.get("baseline_samples", result.get("baseline_sample")), result.get("sample_groups"), result.get("excluded_samples"), result.get("excluded_measurements")])
-        latest_profiles.setdefault(run, profile)
-        if profile == latest_profiles[run]:
-            selected.setdefault((run, result.get("target_assay", "")), result)
+    versions = conn.execute("SELECT result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment["id"],))
+    selected = {(result.get("run_id", ""), result.get("target_assay", "")): result for result in current_results([read_json_column(row["result_json"]) for row in versions])}
     legacy = read_json_column(experiment["analysis_result"])
     if not selected and legacy:
         selected[(legacy.get("run_id", ""), legacy.get("target_assay", ""))] = legacy
@@ -1244,13 +1239,53 @@ def rebuild_saved_analyses(project_id: str, experiment_id: str) -> dict[str, Any
     return {"results": results, "errors": errors, "runs_rebuilt": len({r["run_id"] for r in results})}
 
 
-@app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses")
-def list_analysis_versions(project_id: str, experiment_id: str) -> list[dict[str, Any]]:
-    metadata = get_experiment(project_id, experiment_id)["metadata"]
+def _analysis_versions(experiment_id: str, metadata: dict[str, Any]) -> list[dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute("SELECT id, created_at, request_json, result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment_id,)).fetchall()
     return [{"id": row["id"], "created_at": row["created_at"], "settings": read_json_column(row["request_json"]),
              "result": _saved_result(row["result_json"], metadata, row["created_at"])} for row in rows]
+
+
+@app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses")
+def list_analysis_versions(project_id: str, experiment_id: str) -> list[dict[str, Any]]:
+    return _analysis_versions(experiment_id, get_experiment(project_id, experiment_id)["metadata"])
+
+
+_FILE_EXTENSION = re.compile(r"\.(xlsx|xlsm|xls|csv|txt)$", re.I)
+
+
+def _attachment(name: str, ending: str) -> dict[str, str]:
+    """The header that names a download. Headers hold only Latin characters, so other names travel percent-encoded."""
+    full = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", _FILE_EXTENSION.sub("", name)).strip() + ending
+    return {"Content-Disposition": f"attachment; filename=\"{re.sub(r'[^A-Za-z0-9._ +-]+', '_', full)}\"; filename*=UTF-8''{quote(full, safe='')}"}
+
+
+def _results_to_export(experiment: dict[str, Any], calculation: str) -> list[dict[str, Any]]:
+    """The results on the Overview, or those of one calculation from History: a batch or a single analysis."""
+    saved = [version["result"] for version in _analysis_versions(experiment["id"], experiment["metadata"])]
+    if calculation:
+        found = [r for r in saved if calculation in (r.get("batch_id"), r.get("analysis_id"))]
+        if not found:
+            raise HTTPException(status_code=404, detail="This calculation was not found.")
+        return found
+    found = [r for r in current_results(saved or [experiment["analysis_result"]]) if r.get("samples")]
+    if not found:
+        raise HTTPException(status_code=409, detail="There are no fold changes to export yet. Calculate them first in Set up analysis.")
+    return found
+
+
+@app.get("/api/projects/{project_id}/experiments/{experiment_id}/export.xlsx")
+def export_excel(project_id: str, experiment_id: str, calculation: str = "") -> Response:
+    experiment = get_experiment(project_id, experiment_id)
+    summary = experiment["parsed_summary"] or {}
+    try:
+        content = workbook_bytes(Export(
+            name=experiment["name"], results=_results_to_export(experiment, calculation), records=experiment["raw_records"], runs=summary.get("runs", []),
+            files=summary.get("files") or [f for f in [experiment["original_filename"]] if f], revision=experiment["context_revision"],
+            splits=experiment["replicate_splits"], version=__version__, exported_at=utc_now()))
+    except MissingPackage as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return Response(content, media_type=MIME_TYPE, headers=_attachment(experiment["name"], " - results.xlsx"))
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses/{analysis_id}/export.json")
@@ -1321,7 +1356,7 @@ def export_csv(project_id: str, experiment_id: str) -> StreamingResponse:
             (sample.get("target_wells") or {}).get("total"),
         ])
     contents = output.getvalue().encode("utf-8")
-    return StreamingResponse(iter([contents]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{row["name"]}.csv"'})
+    return StreamingResponse(iter([contents]), media_type="text/csv", headers=_attachment(row["name"], ".csv"))
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/export.svg")
@@ -1366,7 +1401,7 @@ def export_svg(project_id: str, experiment_id: str) -> StreamingResponse:
         <text x="{padding + 4}" y="{baseline_y - 5}" font-size="10" fill="#475569">1× baseline</text>
         {' '.join(bars)}
     </svg>'''
-    return StreamingResponse(iter([markup.encode("utf-8")]), media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{row["name"]}.svg"'})
+    return StreamingResponse(iter([markup.encode("utf-8")]), media_type="image/svg+xml", headers=_attachment(row["name"], ".svg"))
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/plate")

@@ -19,6 +19,7 @@ import {ExperimentLibrary} from './ExperimentLibrary'
 import {SampleMappingPanel} from './SampleMappingPanel'
 import {GeneExplorer} from './GeneExplorer'
 import {HistoryPanel} from './HistoryPanel'
+import {ExcelDownload} from './ExcelDownload'
 import {NormalizationStep} from './NormalizationStep'
 import {PlateCheck} from './PlateCheck'
 import {PlateLayoutPanel} from './PlateLayoutPanel'
@@ -654,6 +655,9 @@ function App() {
   }
   const onResults = activeTab === 'dashboard' || activeTab === 'genes'
   const hasResults = versions.length > 0 || Boolean(analysisResult)
+  // While a saved calculation from History is on screen, the Excel file holds that calculation.
+  const shownKey = historicalResult?.batch_id ?? historicalResult?.analysis_id
+  const shownCalculation = shownKey ? {key: shownKey, savedAt: historicalResult?.created_at ?? ''} : undefined
 
   return (
     <div className={`app-shell ${uploadOpen?'upload-open':''}`}>
@@ -693,6 +697,8 @@ function App() {
               <ExperimentHighlights experiment={selectedExperiment}/>
               {loaded&&<AddPlatesPanel key={`plates:${selectedExperiment.id}`} runs={runs} onAdd={addPlates}/>}
             </div></details>
+            {loaded&&hasResults&&!stability&&!inSetup&&<ExcelDownload key={`${selectedExperiment.id}:${shownCalculation?.key??''}`} path={`${API_ROOT}${exportPath}`} experiment={selectedExperiment.name} calculation={shownCalculation} label="Download Excel"
+              title={`One file with every gene${shownCalculation?' of the saved calculation you are viewing':''}: a summary, each culture with its formulas, and the settings`}/>}
             <button className="setup-toggle quiet-button" disabled={inSetup&&(mappingDirty||layoutDirty||Boolean(designDraft))} title={inSetup&&(mappingDirty||layoutDirty||designDraft)?'Save and continue, or discard your unsaved edits first.':undefined} onClick={()=>setActiveTab(inSetup?'dashboard':'samples')}>{inSetup?'Back to results':'Set up analysis'}</button>
           </div>}
         </header>
@@ -715,7 +721,7 @@ function App() {
         </div>}
         {selectedExperiment&&loaded&&activeTab==='plate'&&<PlateCheck key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onLayout={()=>setActiveTab('layout')} onSamples={()=>setActiveTab('samples')}/>}
         {activeTab === 'statistics' && <StatisticsView analyses={[...(analysisResult?[analysisResult]:[]),...versions.map(v=>v.result)]} runs={runs} selected={selectedStatistics??analysisResult} onSelect={setSelectedStatistics} currentRevision={selectedExperiment?.context_revision??0}/>}
-        {activeTab === 'history' && <HistoryPanel versions={versions} runs={runs} exportPath={`${API_ROOT}${exportPath}`}
+        {activeTab === 'history' && <HistoryPanel experiment={selectedExperiment?.name??''} versions={versions} runs={runs} exportPath={`${API_ROOT}${exportPath}`}
           latestCsv={analysisResult&&!historicalResult?{href:`${API_ROOT}${exportPath}/export.csv`,label:`Latest result CSV · ${analysisResult.target_assay}`}:undefined}
           onOpen={entry=>{selectRun(entry.result.run_id);setHistoricalResult(entry.result);setActiveTab('dashboard')}}/>}
         {selectedExperiment && loaded && inSetup && <section className="setup-flow" aria-label="Set up analysis">

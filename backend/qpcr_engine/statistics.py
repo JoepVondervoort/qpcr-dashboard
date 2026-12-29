@@ -8,6 +8,8 @@ from typing import Any
 import scipy
 from scipy import stats
 
+DESCRIPTIVE_REASON = "Descriptive mode: confirm the study design before choosing inference."
+
 
 def normality(values: list[float]) -> dict[str, Any]:
     if len(values) < 3:
@@ -86,7 +88,7 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         comparison: dict[str, Any] = {"condition": label, "n": len(values), "control_n": len(controls),
                                       "baseline_samples": group_baseline, "concentration_nm": members[0].get("concentration_nm"),
                                       "status": "not_tested", "p_value": None, "adjusted_p_value": None,
-                                      "reason": "Descriptive mode: confirm the study design before choosing inference."}
+                                      "reason": DESCRIPTIVE_REASON}
         problem = members[0].get("comparison_problem")
         if problem:
             comparison["reason"] = problem

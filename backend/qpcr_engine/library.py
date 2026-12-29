@@ -2,9 +2,22 @@
 from __future__ import annotations
 import math
 from typing import Any
-from .review import sample_instance_id
+from .review import canonical_hash, sample_instance_id
 from .sample_metadata import infer_sample_metadata
 from .concentrations import requires_concentration_review, with_concentration
+
+
+def current_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The saved results that count now: per run the settings of its newest calculation, and per gene the newest result with them."""
+    profiles: dict[str, str] = {}
+    selected: dict[tuple[str, str], dict[str, Any]] = {}
+    for result in sorted(results, key=lambda r: r.get("created_at") or "", reverse=True):
+        run = result.get("run_id", "")
+        profile = result.get("profile_id") or canonical_hash([result.get("reference_assays"), result.get("baseline_samples", result.get("baseline_sample")),
+                                                              result.get("sample_groups"), result.get("excluded_samples"), result.get("excluded_measurements")])
+        if profiles.setdefault(run, profile) == profile:
+            selected.setdefault((run, result.get("target_assay", "")), result)
+    return list(selected.values())
 
 
 def condition_results(result: dict[str, Any], annotations: dict[str, Any], run_names: dict[str, str], revision: int) -> list[dict[str, Any]]:

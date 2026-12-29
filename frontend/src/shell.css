@@ -75,3 +75,7 @@ p { text-wrap:pretty; }
  .rail-link,.rail-upload { min-height:32px; padding:0 9px; font-size:var(--text-xs); }
  .sidebar { width:100vw; padding:16px; }
 }
+
+/* --- Excel download: the button, with the reason when there is no file --- */
+.excel-download { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+.excel-download-error { max-width:36ch; color:var(--danger); font-size:var(--text-xs); }

@@ -39,6 +39,8 @@ anywhere.
   and records every exclusion and review note in an audit trail.
 - Summarizes the cultures of each condition. For a confirmed independent-group design it runs
   Welch tests with Holm correction.
+- Exports every gene to one Excel file: a summary per condition, one row per culture with live
+  formulas from Ct to fold change, and the settings used.
 - Exports figures as vector SVG, 600 dpi PNG and PDF, together with the plotted data
   (CSV) and the methods and settings used (JSON).
 - Saves every calculation as a new version, so earlier results remain available.
@@ -116,7 +118,8 @@ copy the folder. The workbench only accepts connections from your own computer.
    finding as reviewed with a note.
 6. **Inspect and export.** The **Overview** starts with the chart of one gene and its
    numbers, then shows all genes in one heatmap. **All genes**, **Statistics** and
-   **History** show the rest. Every figure has an **Export** menu.
+   **History** show the rest. **Download Excel** saves all results in one file, and every
+   figure has an **Export** menu.
 
 The **Experiments** page lists all imports, and the **Gene explorer** shows one gene
 across experiments and runs. The [user guide](docs/user-guide.md) describes every
@@ -245,7 +248,7 @@ To open the data of a development checkout with the installed app, run
 
 | Path | Contents |
 |---|---|
-| `backend/qpcr_engine/` | File parsing, normalization, quality checks and statistics |
+| `backend/qpcr_engine/` | File parsing, normalization, quality checks, statistics and the Excel export |
 | `backend/app.py` | HTTP API and SQLite storage |
 | `backend/__main__.py` | The `qpcr-workbench` launcher |
 | `frontend/` | React and TypeScript interface (Vite) |

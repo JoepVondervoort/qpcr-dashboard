@@ -21,6 +21,7 @@ import tempfile
 import time
 import urllib.request
 
+from openpyxl import load_workbook
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +90,28 @@ def check_chart(page, plate: Path, shot) -> None:
     shot('calculation')
 
 
+def check_excel(page, plate: Path, scratch: Path) -> None:
+    """The downloaded file holds the same fold changes for every gene, stored beside their formulas."""
+    def fold_column(button, name: str) -> dict[tuple[str, str], float]:
+        with page.expect_download() as waiting:
+            button.click()
+        assert waiting.value.suggested_filename.startswith('shared-names - results'), waiting.value.suggested_filename
+        file = scratch / name
+        waiting.value.save_as(file)
+        header, *rows = load_workbook(file, data_only=True)['Replicates'].iter_rows(values_only=True)
+        assert str(load_workbook(file)['Replicates'].cell(2, header.index('Fold change') + 1).value).startswith('=')
+        found = [dict(zip(header, row)) for row in rows]
+        return {(row['Gene'], row['Culture']): row['Fold change'] for row in found}
+
+    current = fold_column(page.get_by_role('button', name='Download Excel', exact=True), 'current.xlsx')
+    assert len(current) == 2 * len(CONDITIONS) * 3, len(current)
+    for gene in ('CDKN1A', 'LUC'):
+        for culture, value in fold_changes(plate, gene).items():
+            assert math.isclose(current[gene, culture], value, rel_tol=1e-9), (gene, culture, current[gene, culture], value)
+    page.get_by_role('button', name='History', exact=True).click()
+    assert fold_column(page.locator('.history-table').get_by_role('button', name='Excel'), 'history.xlsx') == current
+
+
 def start_server(scratch: Path) -> tuple[subprocess.Popen, str]:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -110,7 +133,7 @@ def start_server(scratch: Path) -> tuple[subprocess.Popen, str]:
             time.sleep(.1)
 
 
-def check(page, base: str, plate: Path, shots: Path | None) -> None:
+def check(page, base: str, plate: Path, scratch: Path, shots: Path | None) -> None:
     def shot(name: str) -> None:
         if shots:
             page.wait_for_timeout(300)
@@ -178,6 +201,8 @@ def check(page, base: str, plate: Path, shots: Path | None) -> None:
     page.keyboard.press('Enter')
     expect(page.locator('.calculation-card')).to_have_count(0)
     shot('all-genes')
+    check_excel(page, plate, scratch)
+    shot('history')
     page.set_viewport_size({'width': 390, 'height': 844})
     for view in ('All genes', 'Overview', 'Plate & samples', 'Statistics', 'History'):
         page.get_by_role('button', name=view, exact=True).click()
@@ -202,10 +227,10 @@ def main() -> None:
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 errors: list[str] = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
-                check(page, base, plate, args.screenshots)
+                check(page, base, plate, scratch, args.screenshots)
                 assert not errors, json.dumps(errors)
                 browser.close()
-            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures; every culture a dot; the calculation shown equals the file; 390 px wide.')
+            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures; every culture a dot; the calculation shown and the Excel download equal the file; 390 px wide.')
         finally:
             server.terminate()
             server.wait(timeout=15)

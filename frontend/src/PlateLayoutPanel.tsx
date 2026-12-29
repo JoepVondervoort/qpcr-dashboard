@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 import type {Experiment,LayoutChange,LayoutCheck,RawRecord,SampleMetadata} from './types'
 import {sampleAnnotation} from './plotData'
 import {plateNames} from './plates'
-import {ROW_LETTERS,looksLikeControl,plateDimensions,wellName,wellsInRectangle} from './plateLayout'
+import {ROW_LETTERS,looksLikeControl,plateDimensions,plateSizeOf,wellName,wellsInRectangle} from './plateLayout'
 import {PlateLayoutTools} from './PlateLayoutTools'
 import {fillsFor as palette} from './plateColors'
 import {UNASSIGNED,renameList,samplesInOrder} from './sampleNumbering'
@@ -24,9 +24,9 @@ export function PlateLayoutPanel({experiment,annotations,initialRun,onSave,onDir
  const run=runs.find(r=>r.id===runId)??runs[0]
  const plate=(run?.plates??[]).find(p=>p.name===plateName)??run?.plates?.[0]
  const plateKey=plate?.name??null
- const {rows,cols}=plateDimensions(plate?plate.plate_size:run?.plate_size)
  const byWell=new Map<string,RawRecord[]>()
  for(const r of experiment.raw_records??[])if(r.run_id===run?.id&&(r.plate??null)===plateKey)byWell.set(r.well,[...(byWell.get(r.well)??[]),r])
+ const plateSize=plateSizeOf(plate?plate.plate_size:run?.plate_size,byWell.keys()),{rows,cols}=plateDimensions(plateSize)
  const saved=(well:string)=>byWell.get(well)?.[0]?.sample??''
  const instrument=(well:string)=>byWell.get(well)?.[0]?.instrument_sample??saved(well)
  const current=(well:string)=>Object.hasOwn(draft,well)?draft[well]||instrument(well):saved(well)
@@ -75,7 +75,7 @@ export function PlateLayoutPanel({experiment,annotations,initialRun,onSave,onDir
 
  return <section className="plate-layout-panel" aria-label="Plate layout">
   <p className="setup-intro">Tell the workbench which sample is in which well. Fill the wells from a list in pipetting order, paste your plate layout from Excel, or select wells and name them. Changes show on the plate until you save; the instrument’s own names are kept.</p>
-  <LayoutChecks checks={checks} busy={busy} onSelect={wells=>setSelection(wells)} onConfirm={sample=>void save({confirm_replicates:[sample]},`“${sample}” recorded as technical replicates of one sample.`)}/>
+  <LayoutChecks checks={checks} busy={busy} onSelect={wells=>setSelection(wells)} onConfirm={sample=>void save({confirm_replicates:[sample]},`“${sample}” recorded as qPCR wells of one culture.`)}/>
   <div className="plate-toolbar">
    {runs.length>1&&<div className="segmented" role="group" aria-label="Layout run">{runs.map(r=><button key={r.id} disabled={Boolean(switching)} title={switching} aria-pressed={r.id===run?.id} onClick={()=>{setRunId(r.id);setPlateName('');setSelection([]);setDraft({})}}>{r.name}</button>)}</div>}
    {(run?.plates?.length??0)>1&&<div className="segmented" role="group" aria-label="Layout plate">{plateNames(run!).map(name=><button key={name} disabled={Boolean(switching)} title={switching} aria-pressed={name===plateKey} onClick={()=>{setPlateName(name);setSelection([]);setDraft({})}}>{name}</button>)}</div>}
@@ -97,7 +97,7 @@ export function PlateLayoutPanel({experiment,annotations,initialRun,onSave,onDir
    <aside className="plate-detail layout-side">
     <PlateLayoutTools key={numbering?'rename':'fill'} initialTool={numbering?'rename':'list'} samples={renameList(numbering,samplesInOrder(summarize(byWell,saved,isControl),isControl),saved)}
      pending={(numbering?.late??[]).flatMap(group=>group.wells)}
-     targets={targets} selectedCount={measured(selection).length} plateSize={plate?plate.plate_size:run?.plate_size} onAssign={assign}
+     targets={targets} selectedCount={measured(selection).length} plateSize={plateSize} onAssign={assign}
      onName={name=>assign(Object.fromEntries(measured(selection).map(well=>[well,name.trim()])),`Named ${plural(measured(selection).length,'well')} “${name.trim()}”. Save to keep it.`)}
      onRestore={()=>assign(Object.fromEntries(measured(selection).map(well=>[well,''])),'The selected wells will use the instrument’s names again. Save to keep it.')}/>
     <div className="mapping-actions" data-dirty={changeCount>0}>

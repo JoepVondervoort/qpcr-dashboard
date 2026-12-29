@@ -5,7 +5,9 @@ type Notes=Pick<AnalysisResult,'run_id'|'baseline_samples'|'baseline_sample'|'ef
 /** The samples that define 1×: a later time point when the target was not detected at the chosen baseline. */
 export const effectiveBaselines=(result:Partial<Notes>)=>result.effective_baseline_samples??result.baseline_samples??(result.baseline_sample?[result.baseline_sample]:[])
 
-export const baselineNotes=(results:Partial<Notes>[])=>[...new Set(results.flatMap(result=>result.baseline_note?[result.baseline_note]:[]))]
+// Saved with every result, but the axis and the readout already name each control.
+const NAMED_ON_THE_AXIS='Each condition is compared with its own chosen control.'
+export const baselineNotes=(results:Partial<Notes>[])=>[...new Set(results.flatMap(result=>{const note=result.baseline_note?.replace(NAMED_ON_THE_AXIS,'').trim();return note?[note]:[]}))]
 
 /** Samples whose mean uses only the detected technical wells, for a quiet note beside the figure. */
 export function detectionSummary(results:Partial<Notes>[],label:(sample:string)=>string):{text:string;detail:string}|null {

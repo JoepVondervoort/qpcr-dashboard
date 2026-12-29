@@ -17,7 +17,9 @@ export function seriesLabel(series: string) {
 export function categoryLabel(metadata: SampleMetadata) {
   return metadata.timepoint == null ? withConcentration(metadata.condition,metadata.concentration_nm).replace(/_/g,' ') : `${metadata.time_unit === 'hour' ? 'Hour' : 'Day'} ${metadata.timepoint}`
 }
-export type Observation = {sample: string; run: string; series: string; seriesLabel: string; category: string; categoryLabel: string; time: number | null; unit: string; values: number[]; omitted?: number[]; omittedDetails?: {well:string;reason:string}[]; source: string; replicate: string; data?: Record<string,unknown>[]; methods?:Record<string,unknown>}
+export type Observation = {sample: string; run: string; series: string; seriesLabel: string; category: string; categoryLabel: string; time: number | null; unit: string; values: number[]; omitted?: number[]; omittedDetails?: {well:string;reason:string}[]; source: string; replicate: string; data?: Record<string,unknown>[]; methods?:Record<string,unknown>
+  /** What this culture is compared with, and whether it belongs to that control itself. */
+  control?: {name:string;label:string;isControl:boolean}}
 export function observation(sample: string, run: string, runName: string, metadata: SampleMetadata, values: number[], source: string): Observation {
   const shortRun = runName.match(/_(\d+)$/)?.[1]
   const series=withConcentration(metadata.series,metadata.concentration_nm)

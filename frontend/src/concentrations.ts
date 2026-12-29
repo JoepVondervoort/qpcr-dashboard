@@ -9,7 +9,7 @@ export function inferConcentration(text:string):number|null {
 export const concentrationLabel=(value:number)=>`${value} nM`
 export const hasConcentration=(text:string)=>dosePattern().test(text)
 export function withConcentration(label:string,value:number|null|undefined):string {
- if(value==null||inferConcentration(label)===value)return label
+ if(value==null||inferConcentration(label)===value||label.endsWith(` · ${concentrationLabel(value)}`))return label
  return [...label.matchAll(dosePattern())].length===1?label.replace(dosePattern(),concentrationLabel(value)):`${label} · ${concentrationLabel(value)}`
 }
 export function sampleConcentration(name:string,metadata:Partial<SampleMetadata>):number|null {

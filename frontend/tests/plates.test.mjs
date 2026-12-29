@@ -40,9 +40,9 @@ test('controls on different plates of one run are separate findings',()=>{
 test('unconfirmed sample names ask for a check without outranking QC',()=>{
  const base={staleCount:0,resultCount:0,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]}
  const status=dashboardStatus({...base,nameChecks:3})
- assert.equal(status.leadId,'names')
- assert.match(status.headline,/3 sample names/)
- assert.equal(dashboardStatus({...base,nameChecks:3,qcFindings:1}).leadId,'qc')
+ assert.equal(status.items[0].id,'names')
+ assert.match(status.items[0].text,/3 sample names/)
+ assert.equal(dashboardStatus({...base,nameChecks:3,qcFindings:1}).items[0].id,'qc')
 })
 
 test('legacy .xls exports are accepted and several files can be chosen',()=>{
@@ -73,6 +73,7 @@ test('results explain a later baseline and partly detected wells',()=>{
  assert.deepEqual(effectiveBaselines(later),['d7.1'])
  assert.deepEqual(effectiveBaselines({baseline_samples:['a'],baseline_sample:'a'}),['a'])
  assert.deepEqual(baselineNotes([later,partial]),['PAX6 was not detected at Day 0.'])
+ assert.deepEqual(baselineNotes([{baseline_note:'Each condition is compared with its own chosen control.'},{baseline_note:'Each condition is compared with its own chosen control. PAX6 was not detected at Day 0.'}]),['PAX6 was not detected at Day 0.'],'the axis already names every control')
  const summary=detectionSummary([partial],name=>name)
  assert.equal(summary.text,'Undetermined wells in 2 samples')
  assert.match(summary.detail,/d0\.1: GAD65 1 of 4 wells/)

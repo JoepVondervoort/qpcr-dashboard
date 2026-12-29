@@ -93,7 +93,7 @@ def test_shortened_condition_names_cannot_pool_doses():
 
 def test_missing_matching_control_is_an_error_not_a_fallback_to_another_dose():
     baselines = [r['sample'] for r in dose_records() if r['sample'].startswith('Scrambled') and '_150' not in r['sample']]
-    with pytest.raises(ValueError, match='Select baseline controls at 150 nM'):
+    with pytest.raises(ValueError, match='Select controls at 150 nM'):
         calculate(baseline_samples=baselines)
 
 

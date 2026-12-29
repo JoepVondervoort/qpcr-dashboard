@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadTs} from './loadTs.mjs'
 
-const {plateDimensions,parseWell,wellsInRectangle,fillFromList,parseLayoutGrid,parseNameList,looksLikeControl}=await loadTs('plateLayout')
+const {plateDimensions,plateSizeOf,parseWell,wellsInRectangle,fillFromList,parseLayoutGrid,parseNameList,looksLikeControl}=await loadTs('plateLayout')
 const {suggestReferences}=await loadTs('referenceGenes')
 const {dashboardStatus}=await loadTs('status')
 
@@ -16,6 +16,14 @@ test('plate geometry follows the plate size',()=>{
  assert.deepEqual(parseWell('P24'),{row:15,col:23})
  assert.equal(parseWell('Q1'),null)
  assert.deepEqual(wellsInRectangle('B2','A1'),['A1','A2','B1','B2'])
+})
+
+test('a file that does not state its plate size never hides wells',()=>{
+ assert.equal(plateSizeOf(null,['A1','H12']),96)
+ assert.equal(plateSizeOf(null,['A1','M3']),384)
+ assert.equal(plateSizeOf(undefined,['A13']),384)
+ assert.equal(plateSizeOf(96,['A1','P24']),384,'a wrong stated size must not hide measurements either')
+ assert.equal(plateSizeOf(384,['A1']),384)
 })
 
 test('2×2 blocks numbered left to right restart for every gene',()=>{
@@ -84,7 +92,7 @@ test('common reference genes are suggested whatever the primer-set suffix',()=>{
 test('an unfinished plate layout leads the dashboard status',()=>{
  const base={staleCount:0,resultCount:0,qcFindings:2,designConfirmed:false,draftDirty:false,confounded:false,mixedRoles:[]}
  const blocked=dashboardStatus({...base,layout:{blocking:2,unnamedWells:0}})
- assert.equal(blocked.leadId,'layout');assert.equal(blocked.level,'action')
+ assert.equal(blocked.items[0].id,'layout');assert.equal(blocked.level,'action')
  const unnamed=dashboardStatus({...base,qcFindings:0,layout:{blocking:0,unnamedWells:28}})
- assert.equal(unnamed.leadId,'layout');assert.equal(unnamed.level,'review');assert.match(unnamed.headline,/28 wells/)
+ assert.equal(unnamed.items[0].id,'layout');assert.equal(unnamed.level,'review');assert.match(unnamed.items[0].text,/28 wells/)
 })

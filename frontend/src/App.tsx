@@ -4,6 +4,9 @@ import './workflow.css'
 import './theme.css'
 import './workspace.css'
 import './setup.css'
+import './shell.css'
+import './results.css'
+import { Logo } from './Logo'
 import { ExperimentHighlights, ExperimentSummary, ExperimentTitle } from './ExperimentHeader'
 import { apiErrorMessage } from './apiErrors'
 
@@ -27,8 +30,10 @@ import {useWindowFileDrop} from './fileDrop'
 import {addFiles,fileKey,importReport,uploadRequests,type ImportFailure,type UploadMode,type UploadOutcome,type UploadRequest} from './uploads'
 import {AddPlatesPanel} from './AddPlatesPanel'
 import {experimentFiles,withoutExtension} from './plates'
-import {allControls,conditionRows,controlIssues,currentControls,fillControls,movedControls,sameControls,type ComparisonControls} from './comparisonControls'
+import {allControls,conditionRows,controlIssues,currentControls,fillControls,sameControls,type ComparisonControls} from './comparisonControls'
+import {carriedExclusions,controlsNow,currentGroups,followControls,sampleWells} from './carryOver'
 import {ReplicateSplits,type SplitChange} from './ReplicateSplits'
+import type {PlateChecks} from './OverviewChecks'
 import {readSetupDraft,setupSamples,suggestedBaselineSamples,type AnalysisSetupDraft} from './setupSamples'
 
 const API_ROOT = (import.meta.env.VITE_API_ROOT ?? '').replace(/\/$/, '')
@@ -93,6 +98,8 @@ function App() {
   const [analyseAll, setAnalyseAll] = useState(true)
   const [sampleGroups, setSampleGroups] = useState<Record<string, string>>({})
   const [excludedSamples, setExcludedSamples] = useState<Record<string, string>>({})
+  // Excluded in the last calculation, while it is no longer certain which wells that means.
+  const [exclusionsToCheck, setExclusionsToCheck] = useState<string[]>([])
   const [hitThreshold, setHitThreshold] = useState(1.5)
   const [statisticsMethod, setStatisticsMethod] = useState('descriptive')
   const [assumptionsConfirmed, setAssumptionsConfirmed] = useState(false)
@@ -121,16 +128,24 @@ function App() {
     const controls = experiment.sample_instances ? samples.filter(name=>sampleAnnotation(experiment.sample_instances,runId,name).role==='technical_control') : saved?.technical_control_samples ?? samples.filter(name => sampleAnnotation(experiment.sample_instances,runId,name).role === 'technical_control' || (!experiment.sample_instances&&experiment.sample_roles?.[name] === 'technical_control'))
     setTechnicalSamples(controls)
     const present = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([name]) => samples.includes(name)))
-    const savedBaselines = (saved?.baseline_samples ?? (saved?.baseline_sample ? [saved.baseline_sample] : [])).filter(name => samples.includes(name))
     const suggestedGroups = Object.fromEntries(samples.map(name => [name, controls.includes(name) ? '' : analysisGroup(sampleAnnotation(experiment.sample_instances,runId,name))]))
-    const groups = saved?.sample_groups ? {...suggestedGroups, ...present(saved.sample_groups)} : suggestedGroups
+    const groups = currentGroups(saved,experiment.sample_instances,runId,suggestedGroups)
+    // Saved choices follow the wells they were made for: a sample may have been renamed or split again since.
+    const wells = sampleWells(records,runId)
+    const carried = carriedExclusions(saved?.exclusion_reasons ?? {},saved?.sample_wells ?? {},wells)
+    const exclusions = present(carried.exclusions)
+    setExclusionsToCheck(carried.unclear)
     const rowsFor = (excluded: Record<string, string>) => setupSamples(experiment,experiment.sample_instances??{}).filter(row=>row.run===runId&&!controls.includes(row.name)&&!Object.hasOwn(excluded,row.name))
-    const analysedRows = rowsFor(present(saved?.exclusion_reasons ?? {}))
+    const analysedRows = rowsFor(exclusions)
+    const analysedGroups = Object.fromEntries(analysedRows.map(row=>[row.name,groups[row.name]??'']))
+    const before = {controls:saved?.comparison_controls??{},groups:saved?.sample_groups??{},wells:saved?.sample_wells??{}}
+    const suggested = fillControls(analysedRows,groups,suggestedBaselineSamples(analysedRows))
+    const shared = saved?.baseline_samples ?? (saved?.baseline_sample ? [saved.baseline_sample] : [])
     // Results saved before controls were chosen per condition: each condition gets the saved controls at its dose.
-    setComparisonControls({...fillControls(analysedRows,groups,savedBaselines.length?savedBaselines:suggestedBaselineSamples(analysedRows)),...(saved?.comparison_controls??{})})
+    setComparisonControls(Object.keys(before.controls).length?controlsNow(before,analysedGroups,wells,suggested):shared.length?fillControls(analysedRows,groups,followControls(shared,before,analysedGroups,wells),true):suggested)
     // Samples added to the run after its last analysis (a later plate) start from their suggested condition.
     setSampleGroups(groups)
-    setExcludedSamples(present(saved?.exclusion_reasons ?? {}))
+    setExcludedSamples(exclusions)
     setHitThreshold(saved?.hit_threshold ?? 1.5)
     setStatisticsMethod(saved?.statistics?.method??'descriptive')
     setAssumptionsConfirmed(saved?.statistics?.design_confirmed??false)
@@ -146,7 +161,7 @@ function App() {
     setAnalyseAll(!saved||Boolean(saved.batch_id))
     const memoryDraft=setupDrafts.current[draftKey]
     const draft=(memoryDraft?.context_revision===experiment.context_revision?memoryDraft:null)??(!restore?readSetupDraft(experiment,runId):null)
-    if(draft){setAnalysisConfig(draft.analysisConfig);setComparisonControls(draft.comparisonControls&&Object.keys(draft.comparisonControls).length?draft.comparisonControls:fillControls(rowsFor(draft.excludedSamples),groups,draft.baselineSamples));setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setStatisticsMethod(draft.statisticsMethod);setAssumptionsConfirmed(draft.assumptionsConfirmed);setAnalyseAll(draft.analyseAll??true);setSetupEdited(true)}
+    if(draft){setExclusionsToCheck([]);setAnalysisConfig(draft.analysisConfig);setComparisonControls(draft.comparisonControls&&Object.keys(draft.comparisonControls).length?draft.comparisonControls:fillControls(rowsFor(draft.excludedSamples),groups,draft.baselineSamples,true));setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setStatisticsMethod(draft.statisticsMethod);setAssumptionsConfirmed(draft.assumptionsConfirmed);setAnalyseAll(draft.analyseAll??true);setSetupEdited(true)}
   },[])
 
   useEffect(()=>{
@@ -367,6 +382,21 @@ function App() {
     }
   }
 
+  /** The setup as it is on screen, to be kept while the experiment changes. */
+  const setupDraft=(changes:Partial<AnalysisSetupDraft>={}):AnalysisSetupDraft=>({analysisConfig,baselineSamples,comparisonControls,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision,...changes})
+  /** After wells got other names: choices that were not calculated yet follow their wells; saved ones do so in configureRun. */
+  function reconfigure(value:Experiment,run:string) {
+    if(setupEdited&&run===selectedRunId){
+      const annotations=value.sample_instances??{},names=[...new Set((value.raw_records??[]).filter(record=>record.run_id===run&&record.sample!==UNASSIGNED_SAMPLE).map(record=>record.sample))]
+      const wells=sampleWells(value.raw_records??[],run),earlier=sampleWells(runRecords,run),carried=carriedExclusions(excludedSamples,earlier,wells).exclusions
+      const after=Object.fromEntries(names.filter(name=>!Object.hasOwn(carried,name)&&sampleAnnotation(annotations,run,name).role!=='technical_control').map(name=>[name,analysisGroup(sampleAnnotation(annotations,run,name))]))
+      const rows=setupSamples(value,annotations).filter(row=>row.run===run&&Object.hasOwn(after,row.name))
+      const controls=controlsNow({controls:activeControls,groups:withoutExcluded(sampleGroups),wells:earlier},after,wells,fillControls(rows,after,suggestedBaselineSamples(rows)))
+      setupDrafts.current[JSON.stringify([value.id,run])]=setupDraft({comparisonControls:controls,baselineSamples:allControls(controls),excludedSamples:carried,context_revision:value.context_revision})
+    }
+    configureRun(value,run,versions,!setupEdited)
+  }
+  const withoutExcluded=(groups:Record<string,string>)=>Object.fromEntries(Object.entries(groups).filter(([name])=>!Object.hasOwn(excludedSamples,name)))
   function applyExperiment(value:Experiment) {
     setDetail(value);setSampleInstances(value.sample_instances??{});setSampleMetadata(value.sample_metadata??{})
   }
@@ -384,7 +414,7 @@ function App() {
     if(openExperiment.current!==experimentId)return
     applyExperiment(value)
     // Keep unsaved setup edits, as switching runs does.
-    if(selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([experimentId,selectedRunId])]={analysisConfig,baselineSamples,comparisonControls,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision}
+    if(selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([experimentId,selectedRunId])]=setupDraft()
     configureRun(value,combineInto||selectedRunId||value.parsed_summary?.runs?.[0]?.id||'',versions)
     setStatus(`Added ${files.map(file=>file.name).join(', ')}${combineInto?' to the combined run':' as a separate run'}. ${versions.length?'Recalculate results to include the new plate.':'Set up the analysis when you are ready.'}`)
   }
@@ -396,7 +426,7 @@ function App() {
     const rows=setupSamples(value,value.sample_instances??{}).filter(row=>row.run===selectedRunId&&row.metadata.role!=='technical_control'&&!Object.hasOwn(excludedSamples,row.name))
     const suggested=fillControls(rows,groups,suggestedBaselineSamples(rows))
     // Controls the scientist chose follow a renamed condition; untouched suggestions are made again from the new names and doses.
-    setComparisonControls(setupEdited||versions.some(v=>v.result.run_id===selectedRunId)?{...suggested,...movedControls(comparisonControls,sampleGroups,groups)}:suggested)
+    setComparisonControls(setupEdited||versions.some(v=>v.result.run_id===selectedRunId)?controlsNow({controls:activeControls,groups:withoutExcluded(sampleGroups),wells:{}},withoutExcluded(groups),{},suggested):suggested)
     setSampleGroups(groups)
     setTechnicalSamples(sampleOptions.filter(sample=>metadata(sample).role==='technical_control'))
     setStatus('Sample mapping saved. Recalculate to apply it to expression results.')
@@ -404,8 +434,7 @@ function App() {
   async function saveLayout(change:LayoutChange) {
     const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/plate-layout`,{method:'PUT',body:JSON.stringify(change)})
     applyExperiment(value);void loadProjects()
-    // Sample names changed: suggestions for groups, baselines and references start again from the new names.
-    configureRun(value,selectedRunId||change.run_id,versions,true)
+    reconfigure(value,selectedRunId||change.run_id)
     setStatus(change.wells?'Plate layout saved. Check conditions and replicates in Check samples, then recalculate.':'Replicates confirmed.')
   }
   /** Numbers the samples of plates whose export names none, as the workbench proposes; Undo gives the wells back their names. */
@@ -416,7 +445,7 @@ function App() {
       const path=`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/number-samples`
       // The revision the suggestion was shown at: if the experiment changed since, the server asks to look again.
       const value=await apiFetch<Experiment>(path,undo?{method:'DELETE'}:{method:'POST',body:JSON.stringify({expected_revision:selectedExperiment.context_revision??0})})
-      applyExperiment(value);void loadProjects();configureRun(value,selectedRunId,versions,true)
+      applyExperiment(value);void loadProjects();reconfigure(value,selectedRunId)
       setStatus(undo?'Numbering undone: these wells have no sample name again.':'Samples numbered. Give them their names under Plate layout to see your conditions.')
     } catch(error) {
       setStatus(error instanceof Error?error.message:'Could not change the sample numbering.')
@@ -429,8 +458,7 @@ function App() {
       for(const {suffix,init} of requests){
         const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/replicate-splits${suffix}`,init)
         applyExperiment(value)
-        // New sample names: suggestions for groups and controls start again from them.
-        if(renames)configureRun(value,selectedRunId,versions,true)
+        if(renames)reconfigure(value,selectedRunId)
       }
       void loadProjects()
       setStatus(done)
@@ -526,7 +554,7 @@ function App() {
       shouldScrollToResults.current = true
       setDetail((current) => (current ? { ...current, analysis_result: result } : current))
       setHistoricalResult(null)
-      setStatus(`Expression saved: ${completed} target assay(s) in ${selectedRun.name}.`)
+      setStatus(`Expression saved: ${completed} target gene(s) in ${selectedRun.name}.`)
       try {
         setVersions(await apiFetch(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analyses`))
         void loadProjects()
@@ -544,7 +572,7 @@ function App() {
 
   function selectRun(runId: string) {
     if (runId === selectedRunId) return
-    if(selectedExperiment&&selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([selectedExperiment.id,selectedRunId])]={analysisConfig,baselineSamples,comparisonControls,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision}
+    if(selectedExperiment&&selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([selectedExperiment.id,selectedRunId])]=setupDraft()
     if (selectedExperiment) configureRun(selectedExperiment, runId, versions)
   }
 
@@ -615,12 +643,22 @@ function App() {
       ? `/api/projects/${selectedProjectId}/experiments/${activeExperimentId}`
       : ''
   const loaded = Boolean(selectedExperiment && detail?.id === activeExperimentId)
+  const runName = (id: string) => runs.find(run => run.id === id)?.name ?? id
+  // How the plate was read. On the result pages these are lines in "things to check"; elsewhere they are shown in full.
+  const plateChecks: PlateChecks = {
+    splits: replicateSplits, suggestions: splitSuggestions, layouts: selectedExperiment?.auto_layouts ?? [], records: selectedExperiment?.raw_records ?? [],
+    busy: numberingBusy || mappingDirty, runName, onSplit: splitReplicates,
+    onConfirm: run => void changeSplits([{suffix:'/confirm',init:{method:'POST',body:JSON.stringify({run_id:run})}}],'Replicates confirmed. Significance tests can use them.',false),
+    onUndo: run => void changeSplits([{suffix:`?run_id=${encodeURIComponent(run)}`,init:{method:'DELETE'}}],'Split undone: each condition is one name on all its wells again.'),
+    onLayout: () => setActiveTab('layout'), onUndoNumbering: () => void changeNumbering(true), onAnswer: answerLate,
+  }
+  const onResults = activeTab === 'dashboard' || activeTab === 'genes'
   const hasResults = versions.length > 0 || Boolean(analysisResult)
 
   return (
     <div className={`app-shell ${uploadOpen?'upload-open':''}`}>
       <div className="workspace-rail" inert={uploadOpen}>
-        <a className="workspace-brand" href="#experiments" onClick={event=>{event.preventDefault();showPage('library')}}>qPCR<span>Research workspace</span></a>
+        <a className="workspace-brand" href="#experiments" onClick={event=>{event.preventDefault();showPage('library')}}><Logo/><span>qPCR Workbench</span></a>
         <button className={page==='library'?'rail-link active':'rail-link'} onClick={()=>showPage('library')}>Experiments</button>
         <button className={page==='genes'?'rail-link active':'rail-link'} onClick={()=>showPage('genes')}>Gene explorer</button>
         <button className="rail-upload" onClick={openUpload}>+ Upload results</button>
@@ -640,10 +678,9 @@ function App() {
         {page==='library'&&<ExperimentLibrary projects={projects} loading={libraryLoading} error={libraryError} onRetry={()=>{void loadProjects();void checkBackend()}} onUpload={openUpload} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalResult(null);setPage('experiment');setActiveTab('dashboard')}}/>}
         {page==='genes'&&<GeneExplorer projects={projects} loading={libraryLoading} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalResult(null);setPage('experiment');setActiveTab('dashboard')}}/>}
         <div className="experiment-workspace" hidden={page!=='experiment'}>
-        <button className="back-library" onClick={()=>showPage('library')}>← All experiments</button>
+        <nav className="breadcrumb" aria-label="Breadcrumb"><button className="back-library" onClick={()=>showPage('library')}>← All experiments</button><span>{selectedProject?.name ?? 'qPCR results'}</span></nav>
         <header className="topbar">
           <div>
-            <p className="eyebrow">{selectedProject?.name ?? 'qPCR results'}</p>
             {selectedExperiment?<ExperimentTitle key={`title:${selectedExperiment.id}`} name={withoutExtension(selectedExperiment.name)} onRename={renameExperiment}/>:<h2>Import your qPCR results</h2>}
             {selectedExperiment&&<ExperimentSummary experiment={selectedExperiment}/>}
           </div>
@@ -667,14 +704,12 @@ function App() {
         </nav>}
         {loaded&&!inSetup&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
         {loaded&&!inSetup&&<NumberSamplesStep suggestions={layoutSuggestions} problem={selectedExperiment?.numbering_problem??null} busy={numberingBusy} onNumber={()=>void changeNumbering(false)} onLayout={()=>setActiveTab('layout')}/>}
-        {loaded&&!inSetup&&<NumberedSamplesNotice layouts={selectedExperiment?.auto_layouts??[]} busy={numberingBusy} onRename={()=>setActiveTab('layout')} onUndo={()=>void changeNumbering(true)} onAnswer={answerLate}/>}
-        {loaded&&(!inSetup||activeTab==='samples')&&<ReplicateSplits splits={replicateSplits} suggestions={splitSuggestions} busy={numberingBusy||mappingDirty} runName={id=>runs.find(run=>run.id===id)?.name??id}
-          onSplit={splitReplicates} onConfirm={run=>void changeSplits([{suffix:'/confirm',init:{method:'POST',body:JSON.stringify({run_id:run})}}],'Replicates confirmed. Significance tests can use them.',false)}
-          onUndo={run=>void changeSplits([{suffix:`?run_id=${encodeURIComponent(run)}`,init:{method:'DELETE'}}],'Split undone: each condition is one name on all its wells again.')} onLayout={()=>setActiveTab('layout')}/>}
+        {loaded&&!inSetup&&!onResults&&<NumberedSamplesNotice layouts={plateChecks.layouts} busy={numberingBusy} onRename={plateChecks.onLayout} onUndo={plateChecks.onUndoNumbering} onAnswer={answerLate}/>}
+        {loaded&&(!inSetup&&!onResults||activeTab==='samples')&&<ReplicateSplits {...plateChecks}/>}
         {loaded&&!inSetup&&layoutNeeded&&!layoutSuggestions.length&&!splitSuggestions.length&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Name the samples on the plate</h3><p>The instrument export does not say which sample is in which well: {layoutChecks.find(check=>check.blocking)?.message??layoutChecks[0]?.message} Fill the wells from a list, paste your plate layout from Excel, or name selected wells.</p></div><button onClick={()=>setActiveTab('layout')}>Set up plate layout</button></section>}
         {loaded&&!inSetup&&activeTab!=='genes'&&!hasResults&&!layoutNeeded&&!stability&&!typeQuestion&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Set up normalized expression</h3><p>Raw Ct values are imported, but fold changes have not been calculated in this workspace. Check the sample conditions and time points, then choose reference genes and comparison controls. Calculate each run separately.</p></div><button onClick={()=>setActiveTab('samples')}>Start setup</button></section>}
         {selectedExperiment && loaded && <div hidden={activeTab !== 'dashboard'&&activeTab !== 'genes'}>
-          <Dashboard allGenes={activeTab==='genes'} key={selectedExperiment.id} experiment={selectedExperiment} versions={versions} currentResult={analysisResult}
+          <Dashboard allGenes={activeTab==='genes'} plateChecks={plateChecks} key={selectedExperiment.id} experiment={selectedExperiment} versions={versions} currentResult={analysisResult}
             referenceAssays={analysisConfig.referenceAssays} annotations={sampleInstances} onQuality={saveQuality} onPreview={previewQuality} onRebuild={rebuildAnalyses} draftDirty={draftDirty}
             onSetup={run=>{if(run)selectRun(run);setActiveTab('samples')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalResult(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
         </div>}
@@ -707,7 +742,7 @@ function App() {
             onReference={(assay,checked)=>editSetup(()=>setAnalysisConfig(current=>({...current,referenceAssays:checked?[...current.referenceAssays,assay]:current.referenceAssays.filter(a=>a!==assay)})))}
             conditions={conditions} controls={activeControls} onControls={controls=>editSetup(()=>setComparisonControls(controls))}
             technicalSamples={technicalSamples} sampleGroups={sampleGroups} excludedSamples={excludedSamples}
-            onExclusion={(sample,reason)=>editSetup(()=>{setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest})})}
+            exclusionsToCheck={exclusionsToCheck} onExclusion={(sample,reason)=>editSetup(()=>{setExclusionsToCheck([]);setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest})})}
             hitThreshold={hitThreshold} onThreshold={value=>editSetup(()=>setHitThreshold(value))} statisticsMethod={statisticsMethod} onMethod={method=>editSetup(()=>{setStatisticsMethod(method);setAssumptionsConfirmed(false)})}
             assumptionsConfirmed={assumptionsConfirmed} onAssumptions={value=>editSetup(()=>setAssumptionsConfirmed(value))}
             issues={setupIssues} continueIssues={comparisonIssues} analysisError={analysisError} busy={busy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}

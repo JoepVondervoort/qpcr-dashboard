@@ -94,7 +94,7 @@ def test_wells_that_do_not_agree_like_replicates_are_offered_but_with_doubts():
     records = [well(f"{ROWS[i // 12]}{i % 12 + 1}", "GAPDH", 18.0 + (i * 7 % 11) * 0.6) for i in range(48)]
     [suggestion] = suggest_layouts(records, by_name)
     assert not suggestion["confident"]
-    assert any("replicate" in doubt for doubt in suggestion["doubts"])
+    assert any("do not agree" in doubt for doubt in suggestion["doubts"])
 
 
 def test_genes_with_different_sample_counts_make_the_numbering_doubtful():

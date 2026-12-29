@@ -31,7 +31,7 @@ function CultureSamples({cards,fills,vesselId}:{cards:SampleCard[];fills:Map<str
  const [selectedKey,setSelectedKey]=useState(cards[0]?.key??'')
  const selected=cards.find(card=>card.key===selectedKey)??cards[0]
  const pages=culturePages(byCondition(cards).flatMap(group=>group.cards),capacity)
- return <section className="culture-group" aria-label="Biological samples in culture vessels">
+ return <section className="culture-group" aria-label="Samples in culture vessels">
   <h4>Culture overview<small>{plural(cards.length,'sample')} · {plural(pages.length,isDish?'dish':'plate')} · {vessel.label}</small></h4>
   <div className="culture-condition-legend" aria-label="Condition colors">{byCondition(cards).map(group=><span key={group.group}><i style={{background:fills.get(group.group)}}/>{group.group} <small>{plural(group.cards.length,'sample')}</small></span>)}</div>
   <div className="culture-vessel-layout">
@@ -75,7 +75,7 @@ export function PlateCheckCulture({cards,rows,fills}:{cards:SampleCard[];rows:We
    <span className="helper-text">Default: {cultureVessel(savedDefault).label}</span>
   </div>
   {notice&&<p className="helper-text" role="status">{notice}</p>}
-  <p className="helper-text">Each filled well or dish represents one biological sample. Select a sample to inspect its cell line, time point and qPCR measurements. Conditions share the same culture plate, distinguished by color and label. This is a sample overview, separate from the qPCR instrument plates; culture positions are illustrative because the original positions are not recorded. Cell drawings are decorative. Struck-through measurements are left out of the mean.</p>
+  <p className="helper-text">Each filled well or dish represents one culture. Select a sample to inspect its cell line, time point and qPCR measurements. Conditions share the same culture plate, distinguished by color and label. This is a sample overview, separate from the qPCR instrument plates; culture positions are illustrative because the original positions are not recorded. Cell drawings are decorative. Struck-through measurements are left out of the mean.</p>
   {cards.length>0&&<CultureSamples cards={cards} fills={fills} vesselId={vesselId}/>}
   {!cards.length&&<p>No well has a sample name yet. Name the samples under Plate layout.</p>}
   {controls.length>0&&<section className="culture-group culture-controls" aria-label="Controls"><h4>Controls<small>{plural(new Set(controls.map(r=>r.well)).size,'well')}</small></h4>

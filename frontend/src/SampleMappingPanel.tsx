@@ -69,7 +69,7 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
     <td>{missing.length?<span className="sample-warning">{missing.map(note=>`${note.assay}: no usable Ct in ${note.count} sample${note.count===1?'':'s'}`).join('; ')}</span>:<span className="sample-ready">Samples identified</span>}</td>
    </tr>
   })}</tbody></table></div>
-  {!groups.length&&!layoutIssue&&<p>No biological samples match this view. Check sample roles or choose another run.</p>}
+  {!groups.length&&!layoutIssue&&<p>No samples match this view. Check sample roles or choose another run.</p>}
   {technical.length>0&&<div className="setup-qc-note"><strong>QC / no-template controls</strong><span>{technical.map(row=>row.name).join(', ')}</span><p>Kept for quality review and excluded from expression calculations. These are separate from scrambled comparison controls.</p></div>}
   <details className="sample-details-editor setup-advanced"><summary>Individual samples &amp; optional fields</summary>
    <p>Use this editor for individual corrections, cell lines, time points, replicate labels and biological-unit IDs. Dose values are in nM: 0.05 µM = 50 nM.</p>
@@ -94,6 +94,6 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
   </details>
   {children}
   {(error||issues.length>0)&&<div className="setup-notice needs-input" role="alert">{error&&<p>{error}</p>}{issues.length>0&&<ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}</div>}
-  <footer className="setup-footer"><span role="status">{dirty?'Changes will be saved when you continue.':status||'Sample names suggest assignments; they do not establish biological independence.'}</span><div>{dirty&&<button className="text-button" onClick={discard}>Discard edits</button>}<button disabled={busy||issues.length>0} onClick={()=>void save()}>{busy?'Saving…':'Save and continue'}</button></div></footer>
+  <footer className="setup-footer"><span role="status">{dirty?'Changes will be saved when you continue.':status||'Sample names suggest the conditions. Only you know which samples are separate cultures.'}</span><div>{dirty&&<button className="text-button" onClick={discard}>Discard edits</button>}<button disabled={busy||issues.length>0} onClick={()=>void save()}>{busy?'Saving…':'Save and continue'}</button></div></footer>
  </section>
 }

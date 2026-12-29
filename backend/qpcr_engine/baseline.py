@@ -34,17 +34,17 @@ def resolve_baseline(target: str, baselines: list[str], steps: dict[str, dict[st
     no_reference = [s for s in missing if steps[s]["reference_ct_mean"] is None]
     if no_reference:
         absent = sorted({assay for s in no_reference for assay, value in steps[s]["reference_ct_means"].items() if value is None})
-        raise ValueError(f"Baseline sample(s) {', '.join(no_reference)} have no detected, non-excluded value for reference assay(s) {', '.join(absent)}.")
-    lead = f"{target} was not detected in baseline sample(s) {', '.join(missing)}"
+        raise ValueError(f"Control sample(s) {', '.join(no_reference)} have no usable Ct for reference gene(s) {', '.join(absent)}.")
+    lead = f"{target} was not detected in control sample(s) {', '.join(missing)}"
     # A minority of failed replicates is a technical problem; moving the baseline would hide valid samples.
     if (len(baselines) - len(missing)) * 2 > len(baselines):
-        raise ValueError(f"{lead}, although the other baseline samples have it. Exclude the failed sample(s) in Normalization, or choose other baseline samples.")
+        raise ValueError(f"{lead}, although the other control samples have it. Exclude the failed sample(s) under Set up analysis, or choose other controls.")
     times = [(metadata or {}).get(s) or {} for s in baselines]
     if any(t.get("timepoint") is None for t in times):
         raise ValueError(f"{lead}. Record time points in Samples & design to normalize to the first time point where it is measurable.")
     units = {t.get("time_unit", "day") for t in times}
     if len(units) > 1:
-        raise ValueError(f"{lead}, and the baseline samples mix hours and days.")
+        raise ValueError(f"{lead}, and the control samples mix hours and days.")
     unit, courses, start = units.pop(), {course_of(t) for t in times}, max(t["timepoint"] for t in times)
 
     def time_of(sample: str, any_course: bool = False) -> float | None:
@@ -61,7 +61,7 @@ def resolve_baseline(target: str, baselines: list[str], steps: dict[str, dict[st
         if all(steps[s]["delta_ct"] is not None for s in later[point]):
             # Every series loses its earlier time points, so nothing is shown relative to a later baseline.
             before = frozenset(s for s in samples if (t := time_of(s, any_course=True)) is not None and t < point)
-            note = (f"{target} was not detected in every baseline sample ({time_label(unit, start)}). Fold changes are relative to "
+            note = (f"{target} was not detected in every control sample ({time_label(unit, start)}). Fold changes are relative to "
                     f"{time_label(unit, point)}, the first time point where it was detected in every sample; earlier time points are not shown.")
             return Baseline(sorted(later[point]), note, before)
     raise ValueError(f"{lead}, and no later time point has it detected in every sample.")

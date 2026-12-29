@@ -76,7 +76,7 @@ def add_plates_to_run(records: list[Record], runs: list[Run], target_id: str, ne
         shared = _shared_measurements(in_run + added, plate_records, is_control)
         if shared:
             sample, assay = shared[0]
-            raise ValueError(f"These plates cannot be combined: {len(shared)} sample/assay pair(s) are measured on both plates "
+            raise ValueError(f"These plates cannot be combined: {len(shared)} sample/gene pair(s) are measured on both plates "
                              f"(for example {sample} · {assay}). Combining would pool wells from different plates; import them as separate runs instead.")
         added += [{**r, "run_id": target_id, "plate": run["name"], "sheet": f"{run['name']}{PLATE_SEPARATOR}{r['sheet']}"} for r in plate_records]
         plates = [*plates, _plate_entry(run)]

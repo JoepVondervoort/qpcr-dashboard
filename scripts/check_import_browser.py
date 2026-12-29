@@ -117,6 +117,10 @@ def main() -> None:
                     options = page.locator('.setup-comparisons > .setup-advanced')
                     if options.get_attribute('open') is None:
                         options.locator(':scope > summary').click()
+                def show_checks():
+                    # The banner is one line: only the first check is on it, the others are one click away.
+                    more=page.locator('.review-banner .checks-line button[aria-expanded="false"]')
+                    if more.count():more.click()
                 def open_view_options():
                     options = page.locator('.figure-appearance:visible')
                     if options.get_attribute('open') is None:
@@ -140,7 +144,7 @@ def main() -> None:
                 path=api+f"/api/projects/{project['id']}/experiments/{experiment_id}"
                 detail=lambda:page.request.get(path).json()
                 # Uploaded data opens directly to a raw overview, without analysis setup.
-                expect(page.locator('.overview-heatmap')).to_contain_text('Raw Ct across conditions and time')
+                expect(page.locator('.overview-heatmap')).to_contain_text('Raw Ct of all genes')
                 page.get_by_role('button',name='All experiments',exact=False).click()
                 expect(page.locator('.library-table tbody tr')).to_have_count(1)
                 expect(page.locator('.library-table')).to_contain_text('Not calculated')
@@ -155,9 +159,10 @@ def main() -> None:
                 expect(page.locator('.inspector-context')).to_contain_text('Selected cell:')
                 expect(page.get_by_label('Dashboard run filter',exact=True)).not_to_have_value('all')
                 page.get_by_role('button',name='Show all conditions',exact=True).click()
+                show_checks()
                 expect(page.locator('.review-banner')).to_contain_text('QC finding')
                 assert page.locator('.figure-card').count()<=1, 'Default view must be focused, not a wall of plots.'
-                page.get_by_label('Inspect assay',exact=True).select_option(target)
+                page.get_by_label('Inspect gene',exact=True).select_option(target)
                 page.get_by_role('button',name='Target Ct',exact=True).click()
                 expect(page.get_by_role('img',name=f'{target} · raw Ct values',exact=True)).to_be_visible()
                 # Save all target assays for each run, preserving run boundaries.
@@ -170,13 +175,13 @@ def main() -> None:
                     create.click()
                     expect(page.get_by_role('button',name='Overview',exact=True)).to_have_attribute('aria-pressed','true',timeout=20000)
                     expect(page.locator('.status-bar')).to_contain_text('Expression saved')
-                page.get_by_label('Inspect assay',exact=True).select_option(target)
+                page.get_by_label('Inspect gene',exact=True).select_option(target)
                 expect(page.locator('.assay-inspector')).to_be_visible()
                 # A target not detected at day 0 is normalized to the first day where it is, and says so.
                 if args.workbook:
                     page.get_by_role('button',name='Inspect GAD65',exact=True).click()
                     expect(page.locator('.figure-readout .readout-note')).to_contain_text('relative to Day 21')
-                    expect(page.locator('.figure-coverage-note').filter(has_text='not detected in every baseline sample')).to_be_visible()
+                    expect(page.locator('.figure-coverage-note').filter(has_text='not detected in every control sample')).to_be_visible()
                     page.get_by_role('button',name='Inspect PAX6',exact=True).click()
                     page.get_by_label('Export PAX6 expression',exact=True).click()
                     expect(page.get_by_role('button',name='Download PAX6 expression SVG',exact=True)).to_be_enabled()
@@ -187,6 +192,7 @@ def main() -> None:
                 if args.workbook:expect(page.get_by_label('Condition series',exact=True).locator('option[value*="100%"]')).to_have_attribute('disabled','')
                 page.get_by_label('Dashboard run filter',exact=True).select_option('all')
                 page.get_by_label('Experimental time filter',exact=True).select_option('day:21')
+                show_checks()
                 page.get_by_role('button',name='Review QC',exact=True).click()
                 control=page.get_by_role('img',name=f'{target} · raw Ct values',exact=True)
                 expect(control).to_be_visible()
@@ -195,7 +201,7 @@ def main() -> None:
                 data=detail()
                 spread=next(f for f in data['quality']['flags'] if f['kind']=='technical_spread' and f['run_id']==parsed['runs'][0]['id'])
                 # Findings are grouped by run and sample; the assay is chosen inside the finding.
-                button=page.locator('.quality-list button').filter(has_text=spread['sample']).filter(has_text='wide technical range').filter(has_text=parsed['runs'][0]['name'])
+                button=page.locator('.quality-list button').filter(has_text=spread['sample']).filter(has_text='wide spread between qPCR wells').filter(has_text=parsed['runs'][0]['name'])
                 button.click()
                 assay_chip=page.locator('.qc-assays').get_by_role('button',name=spread['assay'],exact=True)
                 if assay_chip.count():assay_chip.click()
@@ -207,6 +213,7 @@ def main() -> None:
                 expect(page.locator('.exclusion-preview')).to_contain_text('Descriptive normalization preview only',timeout=15000)
                 assert len(page.request.get(path+'/analyses').json())==len(before)
                 page.get_by_role('button',name='Save exclusions',exact=True).click()
+                show_checks()
                 expect(page.locator('.review-banner')).to_contain_text('out of date',timeout=10000)
                 changed=detail()
                 assert changed['measurement_exclusions'][well['measurement_id']]
@@ -269,8 +276,9 @@ def main() -> None:
                 assert after['sample_instances'][row['sample_instance_id']]['timepoint']==22
                 assert after['sample_instances'][other['sample_instance_id']]['timepoint']==21
                 page.get_by_role('button',name='Back to results',exact=True).click()
+                show_checks()
                 page.get_by_role('button',name='Recalculate results',exact=True).click()
-                expect(page.locator('.rebuild-status')).to_contain_text('Rebuilt 2 run(s)',timeout=25000)
+                expect(page.locator('.rebuild-status')).to_contain_text('Recalculated 2 run(s)',timeout=25000)
                 page.get_by_role('button',name=f'Inspect {target}',exact=True).click()
                 expect(page.locator('.assay-inspector .stale-badge')).to_have_count(0)
                 page.get_by_role('button',name='Bars from 1×',exact=True).click()
@@ -325,7 +333,7 @@ def main() -> None:
                 line_filters.get_by_role('button',name='Test cells',exact=True).click()
                 confluency_filters=page.get_by_role('group',name='Confluency filter buttons',exact=True)
                 confluency_filters.get_by_role('button',name='125%',exact=True).click()
-                expect(page.locator('.filter-scope')).to_contain_text('1 biological samples')
+                expect(page.locator('.filter-scope')).to_contain_text('1 culture')
                 page.get_by_role('button',name='Raw Ct',exact=True).click()
                 expect(page.locator('.gene-panel-grid .figure-card')).to_have_count(len({r['assay'] for r in after['raw_records']}))
                 line_filters.get_by_role('button',name='All',exact=True).click()
@@ -412,7 +420,7 @@ def main() -> None:
                 expect(page.locator('.upload-duplicate')).to_contain_text('already in this project')
                 page.get_by_label('Experiment label',exact=True).fill('Second experiment')
                 page.get_by_role('button',name='Import raw results',exact=True).click()
-                expect(page.locator('.overview-heatmap')).to_contain_text('Raw Ct across conditions and time',timeout=20000)
+                expect(page.locator('.overview-heatmap')).to_contain_text('Raw Ct of all genes',timeout=20000)
                 page.get_by_role('button',name='All experiments',exact=False).click()
                 expect(page.locator('.library-table tbody tr')).to_have_count(2)
                 page.get_by_label('Library status',exact=True).select_option('setup')
@@ -519,7 +527,7 @@ def main() -> None:
                 settings.get_by_role('button',name='Style & colors',exact=True).click()
                 settings.get_by_label('Color assignment',exact=True).select_option('sample')
                 settings.locator('.color-editor-row input[type=color]').nth(1).fill('#993399')
-                settings.get_by_role('checkbox',name='Filled biological points',exact=True).check()
+                settings.get_by_role('checkbox',name='Filled culture dots',exact=True).check()
                 settings.get_by_label('Point size',exact=True).focus();page.keyboard.press('ArrowRight')
                 settings.locator('.individual-colors summary').filter(has_text='Individual mean-bar colors').click()
                 settings.locator('.individual-colors input[type=color]').first.fill('#e39f29')
@@ -581,10 +589,10 @@ def main() -> None:
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
                 page.get_by_role('button',name='Back to results',exact=True).click()
                 expect(evidence_chart.locator('[data-significance-p]')).to_have_count(0)
-                expect(page.locator('.figure-comparisons summary')).to_contain_text('Historical statistics')
+                expect(page.locator('.figure-comparisons summary')).to_contain_text('Out-of-date statistics')
                 assert not errors, errors
                 browser.close()
-                print('PASS: per-plot axes/style; shared scales by quantity; independent sample/bar colors; live preview/cancel; clipping in exports; responsive editors; remembered colors; native drag and keyboard order; pins/search/undo; biological normal probability plots; Holm stars and stale suppression; compact/proportional axes; baseline label outside plot; all-gene grid and biological filters; 600 dpi PNG/SVG/PDF; experiment library, search/status/sort, duplicate upload notice, raw cell context, bulk sample editing, mobile cards; review-first overview; QC survives filters; exclusion preview and audit; missing-run coverage; per-run identities; stale/rebuild; explicit design; 1x figures; physical SVG/data/methods/PDF exports; responsive workspace; no browser errors.')
+                print('PASS: per-plot axes/style; shared scales by quantity; independent sample/bar colors; live preview/cancel; clipping in exports; responsive editors; remembered colors; native drag and keyboard order; pins/search/undo; normal probability plots; Holm stars and stale suppression; compact/proportional axes; control label outside plot; all-gene grid and sample filters; 600 dpi PNG/SVG/PDF; experiment library, search/status/sort, duplicate upload notice, raw cell context, bulk sample editing, mobile cards; review-first overview; QC survives filters; exclusion preview and audit; missing-run coverage; per-run identities; stale/rebuild; explicit design; 1x figures; physical SVG/data/methods/PDF exports; responsive workspace; no browser errors.')
         finally:
             for process in processes:
                 process.terminate()

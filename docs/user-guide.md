@@ -17,6 +17,17 @@ Analysis Workbench. For installation, see [INSTALL.md](../INSTALL.md).
 10. [Exports](#10-exports)
 11. [Versions and recalculation](#11-versions-and-recalculation)
 
+**Words used here and in the workbench**
+
+| Word | Meaning |
+|---|---|
+| gene | What one primer pair or assay measures. *Target genes* are the genes you study; *reference genes* correct for the amount of cDNA. |
+| condition | What was done to the cells, for example `75 nM p21`, including dose and time point. |
+| culture | One separately grown culture well: a biological replicate. The number of cultures is **n**, and each culture is one dot in a figure. |
+| qPCR well | One well of the qPCR plate. Several qPCR wells of one culture are technical replicates; they are averaged and never add to n. |
+| control | The condition, or time point, that another condition is compared with. The control defines 1×. |
+| run | One instrument run, or several plates that you combined into one run. |
+
 ## 1. Importing data
 
 **Supported files.** CSV, XLSX/XLSM and legacy XLS files that contain Ct/Cq
@@ -43,9 +54,10 @@ under **Plate layout** to see your conditions (see [Plate layout](#plate-layout)
 
 **Measurement states.** Undetermined, missing, invalid and instrument-omitted
 measurements stay distinguishable after import. The plate map uses the 96-well or
-384-well format when the export states it.
+384-well format that the export states. When it states none, wells outside the 96 positions
+show that it is a 384-well plate.
 
-**Importing.** Choose **Upload results** (or **Upload your first results** in an
+**Importing.** Choose **+ Upload results** at the top left (or **Upload your first results** in an
 empty workspace), or drag export files from your file manager and drop them anywhere
 in the workbench window. Files you choose or drop are added to a list; remove one
 with its **×**. Enter a project name and choose **Create project and import**. One
@@ -63,22 +75,22 @@ belong together?** and imports nothing until you choose:
   example a week of unrelated runs. The files are imported one after another and the
   experiment list opens. A file that cannot be imported stays in the upload panel with
   the reason; the others are kept.
-- **One experiment, each plate its own run**: each plate is normalized to baseline
+- **One experiment, each plate its own run**: each plate is normalized to the control
   samples on that same plate.
 - **One experiment, plates in one combined run**: the plates form one run that shares
-  one baseline, for example when day 0 is on one plate and days 21 and 28 are on
+  its controls, for example when day 0 is on one plate and days 21 and 28 are on
   another. Each sample's ΔCt still uses the target and reference wells of its own
-  plate; only the baseline comes from another plate. Plates are compared directly,
+  plate; only the control comes from another plate. Plates are compared directly,
   without inter-run calibration, so plate-to-plate differences are part of the result.
 
-Plates that arrive later are added with **Add plates** below the experiment title,
-either as a separate run or into an existing run. Choose the files there, or drop them
+Plates that arrive later are added with **Add plates** under **Details**, at the top right
+of the experiment, either as a separate run or into an existing run. Choose the files there, or drop them
 on **Add plates**: files dropped anywhere else start the upload of a new experiment.
 Saved results become out of date until you recalculate. The plate a measurement came
 from is kept: the plate map has
 a plate selector, and QC findings are reviewed per plate. Two safeguards apply. A
 plate that is already in the experiment is refused. Plates are not combined when the
-same biological sample is measured for the same assay on both, because that would
+same sample is measured for the same gene on both, because that would
 pool its wells across plates; keep such plates as separate runs. A name that covers
 more wells than one sample's replicates, such as one placeholder name for every well,
 does not count as a sample here: such plates can be combined, and **Plate layout**
@@ -91,18 +103,18 @@ experiment, file name, project or run; filter by project, QC concerns or incompl
 analysis; and sort by upload date or name. Dates are upload dates. The workbench does
 not infer a run date from a file name.
 
-- Sample counts are the distinct biological samples within each run, not wells.
+- Culture counts are the distinct cultures within each run, not wells.
 - QC and analysis badges reflect the current saved setup. Partly calculated and
   out-of-date analyses are shown separately.
 - **Key changes** shows the three genes with the largest fold change in either
-  direction. Baseline conditions are not counted.
+  direction. Controls are not counted.
 - The **Analysis** column names reference-gene stability experiments. **Stability
   experiment? Open it to answer** marks an experiment whose type question is open
   (see [Reference-gene stability](#5-reference-gene-stability)).
 
 **Gene explorer** shows one gene across every experiment and run, with time points
 aligned in columns. Each value comes from that run's own saved analysis and
-baseline. Runs and experiments are shown side by side and never pooled.
+control. Runs and experiments are shown side by side and never pooled.
 
 An experiment can be renamed with **Rename**. The original file name is kept as
 provenance and the rename is recorded.
@@ -152,7 +164,7 @@ stays open until all its wells have a name. Renaming the samples from a list wai
 these questions are answered, so that your names line up with the right samples.
 
 When the pattern is clear, the workbench numbers the samples as the file is imported
-and says so above the dashboard. When it is not sure (the wells do not agree like
+and says so above the results. When it is not sure (the wells do not agree like
 replicates, neighbouring samples are as similar as the replicates, or genes have
 different numbers of samples), it shows its guess and the reasons, and does nothing
 until you choose **Use this guess** or **Set up the layout myself**. A plate on which
@@ -194,7 +206,8 @@ workbench reads such a name as cultures of 4 qPCR wells each, from their positio
 plate, and names them `.1`, `.2`, `.3`. Twelve wells of `75 nM p21` become 3 cultures.
 Each culture is one point in the figures, and the number of cultures is n.
 
-This is an assumption, and the workbench says so until you answer:
+This is an assumption, and the workbench says so above the results until you answer. The answer is one click, and **Check** opens the
+details:
 
 - **This is correct** confirms it. Fold changes do not wait for this; significance tests do,
   because n decides the p-value.
@@ -231,7 +244,10 @@ Wells are coloured by sample (or by gene) so that each sample reads as one patch
 the list under the plate shows how many wells each sample has per gene. The
 instrument's own name stays visible for every renamed well, in the plate map and in
 **Plate & samples**. Saving a layout makes saved results out of date; well
-exclusions are kept because they identify the well, not the sample name.
+exclusions are kept because they identify the well, not the sample name. Excluded cultures and
+controls follow their wells to the new name. When it is not clear which wells were meant, the
+workbench asks you to choose again; this also applies to analyses saved by earlier versions,
+which did not record the wells.
 
 ### Sample mapping
 
@@ -262,7 +278,7 @@ again. The selected interpretations and your other sample edits are saved togeth
 doses such as `_50, _100`, time points such as `day 2`, `Week 2` or `30 min 1`,
 plates, runs or dates, a name without a sibling, or names that already end in `.N`.
 
-The main sample check groups biological samples by treatment, concentration and
+The main sample check groups cultures by treatment, concentration and
 time point. The shared sample-name context appears once above the table; expand
 **Samples** to see the original names. Editing a treatment or concentration applies
 to every member of that row. A missing usable Ct is shown in **Check** and never
@@ -278,9 +294,9 @@ saved assignments.
 
 - Mappings are stored per run and sample, so the same label on two runs can have a
   different day, unit or biological identity.
-- Give every biological sample a condition. Leave no-template controls ungrouped.
-- A condition cannot mix baseline and treatment samples.
-- To exclude a biological sample from the analysis, enter a reason. Clearing the
+- Give every culture a condition. Leave no-template controls ungrouped.
+- A condition cannot mix control and treatment samples.
+- To exclude a culture from the analysis, enter a reason. Clearing the
   reason restores it. The original upload and measurements are never changed.
 - Sample name suffixes never define pairing or a repeated-measures design. Lines in
   time-course figures connect condition means only.
@@ -289,10 +305,10 @@ saved assignments.
 example H2O, H₂O, H2O_1, H20, water, NTC, mm, mastermix, -RT and noRT) are recognized
 as technical controls. A "gene" measured only in such wells, such as a mastermix
 well whose target is also called "mm", is not offered as a target. They remain in the upload
-and the raw plate and table, but are excluded before normalization, baseline
-calculation, condition summaries and statistical tests. Check the inferred roles and
-correct any misclassification. A technical control cannot be a biological baseline
-unless you change its role.
+and the raw plate and table, but are excluded before normalization,
+condition summaries and statistical tests. Check the inferred roles and
+correct any misclassification. A technical control cannot be what conditions are
+compared with unless you change its role.
 
 **Design.** Under **Advanced settings** in **Choose comparisons**, record the time
 origin, time unit, experimental unit and study design explicitly. These choices
@@ -353,34 +369,33 @@ Condition summaries, figures and Welch comparisons keep doses separate, includin
 when their condition or series labels are otherwise identical. Holm correction
 still covers the complete declared family across concentrations and target genes.
 Exports retain each sample's concentration and the controls actually used. Older
-saved results that used a shared baseline across doses are marked out of date;
+saved results that used one shared control across doses are marked out of date;
 recalculating creates a new version and leaves the historical calculation intact.
 
 By default every non-reference gene in the run is calculated. Clear that option to
 analyze a single target gene. Each target with a valid result is saved as its own
-analysis version. A target whose baseline is incomplete keeps its raw Ct panel,
+analysis version. A target whose control is incomplete keeps its raw Ct panel,
 with the reason normalization was not possible.
 
-**Targets not detected at the baseline.** Some genes are not expressed at the
-baseline, for example a neuronal marker in day-0 fibroblasts. When a target is not
-detected in every baseline sample, the workbench normalizes it to the first later
+**Targets not detected in the control.** Some genes are not expressed in the
+control, for example a neuronal marker in day-0 fibroblasts. When a target is not
+detected in every control sample, the workbench normalizes it to the first later
 time point of the same series at which it is detected in every sample. Earlier time
 points get no fold change for that gene. The figure, its readout and its exports
-say which baseline was used and why. This needs time points in the sample mapping;
+say which control was used and why. This needs time points in the sample mapping;
 without them, or when no later time point qualifies, the target is reported as not
-normalizable. A missing reference gene at the baseline is never handled this way. When
+normalizable. A missing reference gene in the control is never handled this way. When
 conditions have different controls, a control that lacks the target affects only the
 conditions compared with it; they get no fold change, with the reason.
 
-**Partly detected wells.** When only some technical wells of a sample are detected,
+**Partly detected wells.** When only some qPCR wells of a culture are detected,
 its mean uses the detected wells. The readout beside the figure lists these samples
 under **Wells**, and the plotted-data export includes the detected and total well
 counts.
 
 **Calculation**
 
-- Technical wells are averaged within each biological sample. They do not increase
-  the biological n.
+- The qPCR wells of a culture are averaged. They do not increase n.
 - With several reference genes, the reference value is the arithmetic mean of their
   Ct means. Under the standard equal-efficiency assumption this equals the geometric
   mean of their quantities. The workbench does not take a geometric mean of Ct
@@ -388,8 +403,9 @@ counts.
   LAD081 Excel workbook.
 - Every selected reference gene must be present for a sample to receive a
   normalized result.
-- The baseline is the mean ΔCt of the control samples chosen for the condition. This differs from normalizing to a single baseline sample.
-- Measurements from different runs are never combined, and biological replicates
+- 1× is the mean ΔCt of the control cultures chosen for the condition. This differs from
+  normalizing to a single control sample.
+- Measurements from different runs are never combined, and cultures
   are not pooled automatically. Plates are only analyzed together when you combine
   them into one run, and a sample's wells are never pooled across plates.
 - Assay efficiencies are not estimated or applied. Notes on reference-gene
@@ -402,7 +418,7 @@ mean fold change. Crossing it is separate from statistical evidence.
 
 Some experiments do not measure expression. They test which candidate reference genes
 stay stable across the samples and conditions of a study. Such a plate has no target
-gene, baseline or fold change. The result is the raw Ct of each candidate gene per
+gene, control or fold change. The result is the raw Ct of each candidate gene per
 condition, and a ranking of their stability.
 
 **Experiment type.** The workbench asks **Is this a reference-gene stability
@@ -421,7 +437,7 @@ in **Check samples** changes the answer at any time. Saved expression results ar
 
 **Setup.** A stability experiment uses **Check samples** and any needed plate
 corrections, followed by **Review & calculate**. It skips comparison controls and
-fold-change normalization. **Show stability results** opens the dashboard. Name the samples
+fold-change normalization. **Show stability results** opens the results. Name the samples
 with their conditions as usual, for example `AF22 day 7.1`. Numbered samples are
 compared as one group, **All samples**, until you name them.
 
@@ -430,7 +446,7 @@ two are recognized, all genes are compared. Tick a target gene to see how it beh
 untick a gene that was not measured in every sample. The choice is saved with the
 experiment.
 
-**What the dashboard shows.**
+**What the results show.**
 
 - A summary in words: the most stable pair, the least stable gene, how many reference
   genes are enough, and which genes move with the condition.
@@ -476,16 +492,16 @@ Quality checks are computed from the original measurements. Two situations are
 flagged:
 
 - signal detected in a technical control, and
-- a technical replicate Ct range above the review threshold (default 1 cycle,
-  adjustable).
+- a Ct range above the review threshold (default 1 cycle, adjustable) between the qPCR
+  wells of one culture.
 
 These flags are prompts for review. They are not automatic contamination diagnoses
 or universal acceptance limits.
 
 Flags that share one likely cause (same run, plate, sample and type) are grouped
-into a single finding, for example "H2O · signal in 9 assays". In a combined run,
+into a single finding, for example "H2O · signal in 9 genes". In a combined run,
 each plate's controls form their own finding, such as "H2O on LAD080_3 · signal in
-10 assays". Each finding has two actions:
+10 genes". Each finding has two actions:
 
 - **Save exclusions** excludes the selected wells. Each well needs a reason, and the
   audit note is composed from them. Restoring a well asks for a reason as well.
@@ -497,8 +513,8 @@ the proposed exclusions, without saving a new analysis or changing the statistic
 All exclusions, restorations and review notes remain in the audit trail.
 
 The QC list can be filtered by unresolved or reviewed findings, control signals or
-replicate spread, and searched by sample or assay. Technical controls stay visible
-when you filter by biological time point or condition.
+spread between qPCR wells, and searched by sample or gene. Technical controls stay visible
+when you filter by time point or condition.
 
 ## 7. Viewing results
 
@@ -517,7 +533,7 @@ name. Three views show the same wells:
 - **Table**: one row per well and gene, with Ct, sample, condition, time, replicate,
   cell line and notes (control, excluded, no sample name). Filter it by well, sample,
   gene, condition or cell line, and download it as CSV.
-- **Cell culture**: biological samples in visual culture vessels, with conditions sharing
+- **Cell culture**: the cultures drawn in culture vessels, with conditions sharing
   a plate and distinguished by color and label. Six samples across three conditions
   fit on one 6-well plate. These are illustrative culture vessels, separate from the
   qPCR instrument plates.
@@ -532,60 +548,76 @@ name. Three views show the same wells:
 
 **Change samples** opens **Plate layout**; **Change conditions** opens **Check samples**. Import notes are collected at the bottom, with repeated notes counted once.
 
-**Status line.** A single status line at the top lists what needs attention. The
-most urgent item comes first, with the action that resolves it, for example
-**Recalculate results** when results are out of date.
+**Things to check.** One line above the results counts what needs your attention, for
+example **3 things to check**, and shows the most urgent point with a button that resolves
+it, such as **Recalculate results** when results are out of date. **Check** opens the whole
+list: how the replicates were read, open QC findings, sample names, the study design and
+changes that are not calculated yet. Most points can be answered there, without leaving
+the results.
 
-**Overview heatmap.** Switch between raw Ct and normalized expression.
+**Overview** starts with the chart of one gene. Choose another one under **Gene**, or click a
+cell in the heatmap below. Beside the chart are the numbers it shows: the fold change
+×/÷ SD (or Ct ± SD) and n of each condition, the reference genes, the control, and any open
+QC findings. The tabs above the chart switch to Target Ct, Reference Ct, QC review and
+Statistics for the same gene.
 
-- Columns are grouped by condition series and run, and baseline columns are
-  labelled.
-- Expression cells show log₂ of the geometric mean fold change, centred on 1×, with
-  a color legend from ⅛× to 8×. Missing, uncalculated and out-of-date results are
-  shown differently. A † marks out-of-date cells when only some results are out of
-  date.
-- Raw Ct cells average the technical wells within each sample and then weight
-  samples equally. Omitted wells and saved exclusions are left out. Darker means a
-  lower Ct.
+**How was this calculated?** Click a dot, or open this line below the chart, to follow one
+culture from its wells to its fold change with your own numbers:
+
+1. the Ct of every qPCR well and their mean, with the wells that were left out and why;
+2. the mean of the reference genes, when there are several;
+3. ΔCt, the ΔCt of the control, ΔΔCt and the fold change;
+4. how the cultures of the condition become the line or bar in the chart.
+
+Choose any other culture from the list. If the steps do not give the saved fold change
+exactly, the panel says so.
+
+**Heatmap.** Below the chart, one table shows every gene. Switch between **Fold change** and
+**Raw Ct**.
+
+- Each control stands before the conditions compared with it, and is labelled *control*.
+- A gene that was not detected in its control is compared with a later time point; that cell
+  says *own control*.
+- Fold-change cells show the geometric mean of the cultures, coloured around 1×. Missing,
+  uncalculated and out-of-date results look different. A † marks out-of-date cells when only
+  some results are out of date.
+- Raw Ct cells average the qPCR wells of each culture and then the cultures. Omitted wells
+  and saved exclusions are left out. Darker means a lower Ct.
 - Values are shown with two significant figures; the tooltip gives the exact value.
-  The biological n is shown once per column, and a cell is marked only when its n
-  differs.
-- **Largest change first** sorts genes by effect size. Genes without any expression
-  result are listed in a footnote.
-- Clicking a cell opens that gene in the inspector with its run, series and time
-  point selected.
+  n is shown once per column, and a cell is marked only when its n differs.
+- **Order → Largest change first** sorts genes by effect size. Genes without any expression
+  result are listed below the table.
+- Clicking a cell shows that gene and condition in the chart. **Show all conditions** returns
+  to the full chart.
 
-**Inspector.** For the selected gene, choose Expression, Target Ct, Reference Ct, QC
-review or Statistics. The figure is shown next to a readout of the plotted values
-(fold change ×/÷ SD or Ct ± SD, with n), the reference genes, the baseline, the
-result status and any open QC findings.
+**All genes** shows every gene as a panel in a grid, for expression or raw Ct. Click a dot, or
+**ΔΔCt** at the top of a panel, to open the calculation of that gene below the panel.
 
-**All genes** shows every gene as a panel in a grid of two to four columns, for
-normalized expression or raw Ct.
-
-- Confluency and cell-line buttons select one or more groups, or **All**. These
-  filters select observations; they never recalculate the saved normalization.
-- Drag a panel's **Move** handle to reorder panels. Arrow buttons and arrow keys work
+- Drag a panel's **⠿** handle to reorder panels. Arrow buttons and arrow keys work
   as alternatives. **Undo reorder** and **Reset plot order** restore earlier orders.
-- Pin frequently used genes, show **Pinned genes only**, or search by assay name.
+- Pin frequently used genes, show **Pinned genes only**, or search by gene name.
   These preferences are stored per experiment in your browser and do not affect the
   data or saved analyses.
-- **Same y-axis for all genes** gives every panel one shared range. One legend above
-  the grid describes all panels.
+- **Same y-axis for all genes** gives every panel one shared range. The number of columns is
+  under **View options**. One legend above the grid describes all panels, and its **Reading
+  guide** lists which control each condition is compared with.
 
-**Figure builder / report** combines several panels when you need them together.
+**Figure builder** (next to **Explore** on the Overview) combines the expression, target Ct
+and reference Ct figures of the selected genes in one report to print or save as PDF.
 
-**Filters.** Run, condition series, time point and assay filters change which
-observations are displayed. They do not recalculate baselines or pool runs.
+**Filters.** The run, condition and time filters are above the results; **More filters**
+adds cell line, confluency and genes. A filter with nothing to choose is not shown. Filters
+change what you see. They never recalculate results, change the control or pool runs.
 Instrument omissions and missing measurements are counted; omitted numeric values
 are drawn as crosses and never enter a mean.
 
-On small screens, experiments are shown as cards and the result filters collapse.
+On small screens, experiments are shown as cards, and wide charts and tables scroll
+sideways within the page.
 
 ## 8. Statistics
 
 Choose a run and gene in the **Statistics** tab to see replicate summaries and
-normality diagnostics. **Why these statistics?** explains the reasoning, the test
+normality diagnostics. **Why these statistics, and what do they mean?** explains the reasoning, the test
 assumptions and how to interpret the results.
 
 **Inference.** Descriptive output is the default.
@@ -594,19 +626,19 @@ assumptions and how to interpret the results.
   an independent-group design and the distribution assumptions.
 - Repeated biological-unit IDs within a run block independent-group inference.
   Paired, blocked, repeated-measure and factorial designs are reported descriptively.
-- Holm correction covers all planned condition-versus-baseline comparisons in a
+- Holm correction covers all planned condition-versus-control comparisons in a
   saved analysis. In single-gene mode, that is the comparisons for that gene. When all
   targets are calculated together, it is every planned gene and condition comparison
   in that batch and run. Comparisons that cannot be estimated stay in the family, which
   is conservative. Separate runs and batches are not corrected together.
-- With two biological observations, normality cannot be assessed and any requested
+- With two cultures, normality cannot be assessed and any requested
   assumption-based test is exploratory.
-- Raw Ct plots are descriptive. Technical wells never enter a statistical test as
+- Raw Ct plots are descriptive. qPCR wells never enter a statistical test as
   replicates.
 - No protocol-specific success rule for positive controls is applied.
 
-**Biological distributions & normality** (in QC review and Statistics) shows dot
-plots of biological ΔCt values and normal probability plots, computed with SciPy's
+**Distribution & normality** (in QC review and Statistics) shows dot
+plots of the ΔCt of each culture and normal probability plots, computed with SciPy's
 [`probplot`](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.probplot.html)
 with a fitted reference line. The
 [Shapiro-Wilk](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.shapiro.html)
@@ -621,67 +653,74 @@ location, and its saved Welch comparison has a Holm-adjusted p-value below the
 recorded alpha. Raw p-values and screening-threshold crossings never produce a
 marker. Descriptive or unconfirmed analyses, filtered subsets and historical results
 show an explanation instead. Filters never rerun a test. Exact adjusted p-values,
-n and the reasons for each result are listed under **Statistics** below each figure.
-Statistical annotations can be hidden without hiding the results.
+n and the reasons for each result are listed below each figure.
+**View options → Show significance markers** hides the markers without hiding the results.
 
 ## 9. Figures
 
-**Marks.** Each condition has a filled marker for its summary value, with whiskers,
-and lighter circles for the individual biological samples. Raw Ct figures also show
-technical wells as faint dots. Bars start at 1× and sit side by side per series.
+**Marks.** Every culture is one dot, in every figure and also on top of bars. A horizontal line
+(or the bar) shows the mean of the condition, with whiskers for the SD. Raw Ct figures also
+show the qPCR wells as small faint dots. Among conditions without time points, controls
+are grey. Bars start at 1×, because 1× means no change.
+
+**Under each condition** the axis states n, the number of cultures. In a wide figure, and in
+its export, it also says which condition is the control and, when conditions have different
+controls, what each one is compared with (for example *vs 75 nM scrmbl*). With several runs the
+controls are named in the order of the runs. The y-axis then
+reads "Fold change vs own control". With many conditions the chart keeps readable labels and
+scrolls sideways.
 
 **Expression axis.** The default is a log₂ fold-change axis, so 0.5× and 2× are the
-same distance from 1×. On this axis the marker and whiskers show the geometric mean
+same distance from 1×. On this axis the line (or bar) and whiskers show the geometric mean
 ×/÷ geometric SD, which is the mean ± SD of log₂ fold change (−ΔΔCt). The heatmap,
-Gene explorer and Key changes use the same geometric mean, so a baseline condition
+Gene explorer and Key changes use the same geometric mean, so a control
 reads exactly 1×. The Statistics cards show the arithmetic mean saved with each
 analysis and state that they do. Ticks read as fold changes (⅛×, ¼×, ½×, 1×, 2×).
 The range always includes 1× and at least two powers of two. A linear axis can be
 chosen per plot (**Settings → Y scale**) or for the whole dashboard
-(**Dashboard appearance → Expression axis**).
+(**View options → Expression axis**).
 
 **Time axis.** Time is drawn to scale by default. Equal spacing is used when the
 closest time points would overlap, for bar charts, or when you choose
 **Measured times**; **Proportional elapsed time** always draws to scale. Labels keep
 the actual day or hour values, and figures state when equal spacing is used. The
-y-axis title names the baseline, for example "Fold change vs Day 0", and the baseline
-explanation is placed below the plot.
+y-axis title names the control, for example "Fold change vs Day 0 (log₂ scale)".
 
 **Legends and colors.** Time courses with up to four series and a constant n are
 labelled at the line ends, with n stated once. Otherwise a legend is placed above the
-plot. Colors stay consistent across panels and filters. Ct axes are scaled per assay.
+plot. Colors stay consistent across panels and filters. Ct axes are scaled per gene.
 
 **Settings → Axes.** Set X and Y limits, tick intervals, axis titles and time spacing.
 Changes are previewed immediately.
 
-- **Save this plot** stores only the settings that differ from the dashboard defaults.
+- **Save this plot** stores only the settings that differ from the defaults of the experiment.
 - **Apply axes to all expression plots** (or **all Ct plots**) makes them the default
   and clears individual axis settings for that quantity. Individual styles are kept.
 - **Use dashboard settings** removes a plot's own settings. **Reset to automatic**
   clears manual axes.
-- **Cancel preview** or Escape discards the preview. **Undo last appearance change**
-  restores the previous appearance.
+- **Cancel preview** or Escape discards the preview. **View options → Undo appearance
+  change** restores the previous appearance.
 
 Invalid limits and very dense tick intervals cannot be saved. When manual limits crop
-the data, the figure states which measurements, intervals or baseline lie outside the
-axes. Cropping never excludes or recalculates data.
+the data, the figure states how many measurements and intervals, and whether the 1× line, lie
+outside the axes. Cropping never excludes or recalculates data.
 
 **Settings → Style & colors.** Color by condition and run, condition, confluency,
-cell line, run or biological sample, or choose a **Color palette**. Bar fills, points
+cell line, run or sample, or choose a **Color palette**. Bar fills, points
 and bar outlines have separate color controls, and individual bars and points can be
 overridden. Point size, filled or hollow points, bar opacity, line width and grid
 lines are adjustable. **Apply style to entire dashboard** sets the style as the
-default for both quantities and keeps axis settings. Sample colors never turn
-technical wells into biological replicates.
+default for both quantities and keeps axis settings. Colors never change what
+counts as a culture.
 
-**Dashboard appearance & shared scales** sets shared or individual Y scales for
-expression and for Ct. Shared ranges include the selected assays, the biological
-observations and their SD; Ct ranges also include technical controls. Pinning and
+**View options → Axes & colors** sets shared or individual Y scales for
+expression and for Ct. Shared ranges include the selected genes, the cultures
+and their SD; Ct ranges also include technical controls. Pinning and
 search do not change shared ranges. Numeric X limits use proportional time and save
 their time unit. A plot with an incompatible time unit falls back to an automatic X
 axis and says so.
 
-**Figure style** (under **Figure size, style & export**): **Screen** uses light grid
+**Figure style** (under **View options → Figure & export**): **Screen** uses light grid
 lines and open axes; **Journal** uses Arial, closed thin axes, outward ticks and no
 grid lines. Both keep all text at 8 pt or larger at 85 mm width, on screen and in
 every export.
@@ -702,14 +741,15 @@ Each figure has an **Export** menu with:
 
 Figures are available at 85 mm (single column) and 180 mm (double column) width with
 text of at least 8 pt; dashboard panels export at 85 mm. Exports include axes,
-legends, biological n, replicate points, uncertainty labels, axis limits, styling,
+legends, n, the dot of each culture, the control of each condition, uncertainty labels, axis limits, styling,
 color keys, cropping notes and provisional or out-of-date status. Notes that compact
 on-screen panels hide are always included in exports. Empty figures cannot be
 exported.
 
-**Export dashboard PDF**, **Print current view / Save PDF** and
-**Print selected report / Save PDF** open the browser print dialog to save a vector
-PDF. Printed panels keep their physical size.
+**Export PDF** (All genes), **Print current view / Save PDF** (View options) and
+**Print selected report / Save PDF** (Figure builder) open the browser print dialog to save a
+vector PDF. The page starts with the experiment's name, and printed panels keep their
+physical size.
 
 The experiment-level CSV and SVG exports refer to the latest analysis. Historical
 analyses have their own JSON export in **History**.
@@ -724,7 +764,7 @@ as JSON. Results saved by earlier releases are kept when the database is opened.
 Saved changes to the sample mapping, design or well exclusions increase the analysis
 revision. Existing results are then marked as out of date, and
 **Recalculate results** creates new versions with the saved reference genes and
-baselines and the current setup. Unsaved setup edits are never applied or discarded
+controls and the current setup. Unsaved setup edits are never applied or discarded
 silently. The overview shows one consistent set of settings per run; earlier
 settings remain available in History.
 

@@ -113,7 +113,7 @@ def assess_quality(records, exclusions=None, decisions=None, spread_threshold=1.
         review=decisions.get(flag_id)
         span=max((r['ct'] for r in eligible),default=0)-min((r['ct'] for r in eligible),default=0)
         flags.append({'id':flag_id,'kind':kind,'run_id':run,'plate':plate,'sample':sample,'sample_instance_id':key,'assay':assay,
-          'message': f"Detected signal in technical control ({len(detected)}/{len(rows)} wells). Inspect instrument output and sample assignment; cause is not inferred." if technical else f"Technical Ct range {span:.3f} cycles exceeds review threshold {spread_threshold:g}.",
+          'message': f"Signal in a technical control ({len(detected)}/{len(rows)} wells). Check the amplification and the sample names; the cause is not inferred." if technical else f"The qPCR wells differ by {span:.3f} Ct, more than the allowed {spread_threshold:g}.",
           'range':span if not technical else None,'status':'reviewed' if review else 'needs_review','review':review,
           'measurements':[{**r,'measurement_id':measurement_id(r),'excluded_reason':exclusions.get(measurement_id(r))} for r in rows]})
     flags.sort(key=lambda f:(f['status']!='needs_review',f['kind']!='control_signal',min((r['ct'] for r in f['measurements'] if r.get('ct') is not None),default=999) if f['kind']=='control_signal' else -(f['range'] or 0)))

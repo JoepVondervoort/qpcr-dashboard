@@ -55,7 +55,7 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
 
  return <section className="stability-view" aria-labelledby="stability-heading">
   <div className="section-heading"><div><p className="eyebrow">Reference-gene stability</p><h3 id="stability-heading">Which genes stay stable across your samples?</h3>
-   <p className="stability-lede">Raw Ct only: no target, baseline or fold change. Each point is one sample, the mean of its technical replicates.</p></div></div>
+   <p className="stability-lede">Raw Ct only: no target gene, control or fold change. Each dot is one sample, the mean of its qPCR wells.</p></div></div>
 
   <fieldset className="stability-genes" aria-busy={pending!==null}><legend>Genes compared</legend>
    {measured.map(gene=><label key={gene} className="filter-chip stability-chip"><input type="checkbox" checked={compared.includes(gene)} onChange={event=>void toggle(gene,event.target.checked)}/>{gene}</label>)}
@@ -73,7 +73,7 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
    <CtSpreadFigure samples={samples} genes={result.order} groups={groups} colorOf={colorOf} theme={theme} width={(frameWidth??720)-2} svgRef={spreadRef}/>
    <div className="stability-actions"><button className="quiet-button" onClick={()=>download(spreadRef.current,'ct-spread')}>Download SVG</button><button className="quiet-button" onClick={()=>saveTable('samples','ct-per-sample')}>Ct per sample (CSV)</button></div>
    <details className="stability-samples"><summary>Ct per sample (table)</summary><div className="results-table-wrap"><table>
-    <caption>Mean Ct of each sample's technical replicates, by condition</caption>
+    <caption>Mean Ct of each sample's qPCR wells, by condition</caption>
     <thead><tr><th scope="col">Condition</th><th scope="col">Sample</th>{result.order.map(gene=><th scope="col" key={gene}>{gene}</th>)}</tr></thead>
     <tbody>{listed.map(sample=><tr key={sample.key}><td>{sample.group}</td><th scope="row">{sample.sample}</th>{result.order.map(gene=><td key={gene}>{sample.ct[gene]==null?'—':sample.ct[gene].toFixed(2)}{sample.wells[gene]&&sample.wells[gene].used!==sample.wells[gene].total?<small> ({sample.wells[gene].used}/{sample.wells[gene].total} wells)</small>:null}</td>)}</tr>)}</tbody>
    </table></div></details>
@@ -101,7 +101,7 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
   </table><div className="stability-actions"><button className="quiet-button" onClick={()=>saveTable('ranking','stability-ranking')}>Download table (CSV)</button></div></div>}
 
   <details className="stability-methods"><summary>How these numbers are calculated</summary>
-   <p>Each sample is the mean Ct of its technical replicates; omitted, excluded and undetermined wells are left out. SD and the shift between conditions use every sample measured for that gene. geNorm M and pairwise variation use the {result.complete.length} samples measured for every compared gene.</p>
+   <p>Each sample is the mean Ct of its qPCR wells; omitted, excluded and undetermined wells are left out. SD and the shift between conditions use every sample measured for that gene. geNorm M and pairwise variation use the {result.complete.length} samples measured for every compared gene.</p>
    <p>Ct differences are read as log2 ratios, assuming 100% amplification efficiency. geNorm M is a gene's mean SD of Ct differences with every other compared gene; the least stable gene is dropped and M recalculated until two remain (Vandesompele et al., 2002). M below {GENORM_HOMOGENEOUS} is typical of stable genes in similar samples, below {GENORM_HETEROGENEOUS} in mixed samples (Hellemans et al., 2007). A raw-Ct SD above {SD_CUTOFF} cycle is inconsistent in BestKeeper (Pfaffl et al., 2004).</p>
    <p>A shift that every gene shares is usually RNA input, not instability. The “shift vs most stable genes” column removes it by subtracting each sample's mean Ct of the two most stable genes (for those two, the other one), which is closer to what a reference gene must not do.</p>
   </details>

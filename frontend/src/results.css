@@ -1,0 +1,126 @@
+/* Results: what to check, filters, the chart of one gene with its calculation, and all genes at a glance. */
+
+/* Things to check: one line, the rest one click away */
+.review-banner { margin:0 0 14px; border:1px solid var(--rule); border-radius:var(--radius); background:var(--surface); font-size:var(--text-sm); }
+.review-banner.status-review { border-color:#e6d3ac; background:var(--warn-soft); }
+.review-banner.status-action { border-color:#e8c4be; background:var(--danger-soft); }
+.checks-line { display:flex; align-items:center; gap:10px; min-height:44px; padding:5px 6px 5px 14px; }
+.checks-line p { flex:1; min-width:0; margin:0; line-height:1.45; }
+.checks-line p>span { margin-left:10px; color:var(--ink-soft); }
+.status-dot { flex-shrink:0; width:8px; height:8px; border-radius:50%; background:#4f9072; }
+.status-review .status-dot { background:var(--warn); }
+.status-action .status-dot { background:var(--danger); }
+.status-info .status-dot { background:var(--muted); }
+.status-actions { display:flex; flex-shrink:0; flex-wrap:wrap; gap:6px; }
+.checks-list { margin:0; padding:0 14px 4px; list-style:none; background:var(--surface); border-top:1px solid var(--rule); border-radius:0 0 var(--radius) var(--radius); }
+.checks-list>li { padding:10px 0; }
+.checks-list>li+li { border-top:1px solid var(--rule); }
+.checks-item { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.checks-item p { margin:0; font-weight:500; }
+.check-content { margin-top:8px; color:var(--ink-soft); line-height:1.55; }
+.check-content p { max-width:820px; margin:0 0 10px; }
+.check-content ul { margin:0 0 8px; padding-left:18px; }
+
+/* Filters: one row */
+.primary-filters { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+.primary-filters>label { display:grid; gap:4px; flex:0 1 190px; min-width:0; margin:0; color:var(--muted); font-size:var(--text-xs); }
+.primary-filters select { width:100%; min-width:0; }
+.more-filters { display:flex; align-items:center; gap:10px; white-space:nowrap; }
+.more-filters[aria-expanded=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.filter-scope { display:flex; align-items:center; gap:12px; min-height:var(--control-h); color:var(--muted); font-size:var(--text-xs); }
+
+/* One gene */
+.overview-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
+.inspector-heading { display:flex; flex-wrap:wrap; align-items:end; gap:8px 32px; margin:0 0 12px; border-bottom:1px solid var(--rule); }
+.gene-select { display:flex; align-items:center; gap:10px; margin:0 0 8px; color:var(--muted); font-size:var(--text-xs); }
+.gene-select select { width:auto; min-width:140px; max-width:320px; height:38px; color:var(--ink); font-size:var(--text-lg); font-style:italic; font-weight:600; }
+.inspector-tabs { display:flex; gap:22px; min-width:0; overflow-x:auto; }
+.inspector-tabs button { flex-shrink:0; padding:0 0 4px; border:0; border-bottom:2px solid transparent; border-radius:0; background:transparent; color:var(--muted); white-space:nowrap; }
+.inspector-tabs button:hover { color:var(--ink); }
+.inspector-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.figure-actions .inline-check { margin:0 4px 0 6px; white-space:nowrap; }
+.figure-readout th { padding-right:8px; white-space:normal; line-height:1.35; }
+.figure-readout th small { margin-left:6px; color:var(--muted); font-size:var(--text-xs); font-weight:400; }
+
+/* How was this calculated? */
+.calculation { margin-top:14px; border:1px solid var(--rule); border-radius:var(--radius-l); background:var(--surface); box-shadow:var(--shadow); }
+.calculation>summary { padding:12px 16px; color:var(--ink); font-size:var(--text-md); font-weight:600; cursor:pointer; }
+.calculation>summary span { margin-left:12px; color:var(--muted); font-size:var(--text-xs); font-weight:400; }
+.calculation-card { grid-column:1/-1; margin:0; }
+/* The calculation opens under its row; the next genes still fill that row. */
+.gene-panel-grid { grid-auto-flow:row dense; }
+.calculation-card>header { display:flex; align-items:center; justify-content:space-between; padding:12px 12px 0 16px; }
+.calculation-card h4 { margin:0; font-size:var(--text-md); }
+.calculation-panel { padding:4px 16px 16px; font-size:var(--text-sm); font-variant-numeric:tabular-nums; }
+.calculation-panel>label { display:flex; align-items:center; gap:10px; max-width:460px; margin:0 0 8px; color:var(--muted); font-size:var(--text-xs); }
+.calculation-panel>label select { flex:1; min-width:0; }
+.calculation-steps { margin:0; padding:0; list-style:none; counter-reset:step; }
+.calculation-steps>li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:4px 28px; align-items:baseline; padding:11px 0 11px 34px; border-top:1px solid var(--rule); position:relative; counter-increment:step; }
+.calculation-steps>li::before { content:counter(step); position:absolute; left:0; top:11px; display:grid; place-items:center; width:21px; height:21px; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:var(--text-xs); font-weight:600; }
+.calculation-steps>li:first-child { display:block; }
+.calculation-steps strong { color:var(--ink); font-weight:600; }
+.calculation-steps li p { margin:2px 0 0; color:var(--muted); line-height:1.5; }
+.calculation-steps li p.calculation-formula { margin:0; color:var(--ink); font-size:var(--text-md); overflow-wrap:anywhere; }
+.calculation-formula b { color:var(--accent); font-weight:600; }
+.calculation-steps table { width:100%; margin-top:8px; border-collapse:collapse; }
+.calculation-steps th,.calculation-steps td { padding:6px 12px 6px 0; border:0; border-top:1px solid var(--rule); background:transparent; font-size:var(--text-sm); font-weight:400; text-align:left; vertical-align:baseline; }
+.calculation-steps thead th { border-top:0; color:var(--muted); font-size:var(--text-xs); }
+.calculation-steps th small { margin-left:8px; color:var(--muted); font-size:var(--text-xs); font-style:normal; }
+.calculation-steps .calculation-mean { font-weight:600; }
+.calculation-well { display:inline-block; margin-right:16px; white-space:nowrap; }
+.calculation-well small { margin-right:5px; color:var(--muted); font-size:var(--text-xs); }
+.calculation-left-out { font-size:var(--text-xs); }
+.calculation-note { margin:0 0 10px; padding:8px 12px; border-radius:var(--radius); background:var(--warn-soft); color:var(--warn); }
+.calculation-foot { margin:10px 0 0; color:var(--muted); font-size:var(--text-xs); }
+
+/* All genes at a glance */
+.overview-heatmap .heat-corner,.overview-heatmap tbody th { position:sticky; left:0; z-index:1; background:var(--surface); }
+.heat-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:end; gap:10px 18px; }
+.heat-legend { display:grid; gap:3px; min-width:270px; margin:0; color:var(--muted); font-size:var(--text-xs); }
+.heat-legend figcaption { color:var(--ink-soft); font-weight:500; }
+.heat-legend>i { display:block; height:10px; border-radius:2px; }
+.heat-legend>span { display:flex; justify-content:space-between; }
+.heat-legend.fold-legend { padding:0 16px; }
+.heat-legend.fold-legend>span { position:relative; display:block; height:16px; }
+.heat-legend.fold-legend>span>span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+
+/* Which wells are one culture? */
+.arrangement-question { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; min-width:0; margin:0 0 12px; padding:12px 14px; border:1px solid var(--rule-strong); border-radius:var(--radius); background:var(--surface); }
+.arrangement-question legend { padding:0 6px; color:var(--ink); font-weight:600; }
+.arrangement-question label { display:inline-flex; align-items:center; gap:7px; margin:0; cursor:pointer; }
+.arrangement-question input { width:auto; min-height:0; accent-color:var(--accent); }
+.arrangement-question p { flex-basis:100%; margin:0; color:var(--muted); font-size:var(--text-xs); }
+.split-table { width:100%; margin:0 0 10px; border-collapse:collapse; }
+.split-table th,.split-table td { padding:7px 14px 7px 0; border-bottom:1px solid var(--rule); background:transparent; font-size:var(--text-sm); text-align:left; vertical-align:top; }
+.split-table thead th { color:var(--muted); font-size:var(--text-xs); font-weight:500; }
+.split-table td small { display:block; color:var(--muted); font-size:var(--text-xs); }
+.split-table select { max-width:100%; margin:0; }
+.culture-wells { display:flex; flex-wrap:wrap; gap:3px 16px; margin:0; padding:0; list-style:none; }
+.culture-wells li { white-space:nowrap; }
+.culture-wells span { color:var(--muted); font-weight:500; }
+.question-actions { display:flex; flex-wrap:wrap; gap:8px; }
+
+@media(max-width:1100px) { .view-toolbar-actions { margin-left:auto; } }
+@media(max-width:650px) {
+ .checks-line { flex-wrap:wrap; padding:10px 12px; }
+ .checks-line .status-actions { width:100%; }
+ .checks-line p>span { display:block; margin:2px 0 0; }
+ .checks-item { flex-wrap:wrap; }
+ .primary-filters>label { flex:1 1 130px; }
+ .gene-select { width:100%; }
+ .gene-select select { flex:1; min-width:0; max-width:none; }
+ .inspector-tabs { gap:16px; }
+ .calculation>summary span { display:block; margin:4px 0 0; }
+ .calculation-steps>li { grid-template-columns:minmax(0,1fr); }
+ .heat-legend { width:100%; min-width:0; }
+ .heat-tools { justify-content:start; }
+}
+.readout-pair { display:block; }
+@media print {
+ .review-banner,.inspector-heading,.calculation>summary span,.calculation-panel>label { display:none !important; }
+ .calculation { box-shadow:none; break-inside:avoid; }
+ .plot-viewport [data-selected] { display:none; }
+ .breadcrumb span::before { content:none; }
+ .breadcrumb,.topbar { margin-bottom:3mm; }
+ .report-figures>h4,.figure-grid-header { break-after:avoid; }
+}

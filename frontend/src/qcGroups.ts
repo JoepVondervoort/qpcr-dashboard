@@ -15,8 +15,8 @@ export function groupQualityFlags(flags:QualityFlag[]):FlagGroup[] {
 }
 
 export function flagGroupTitle(group:FlagGroup):string {
- const what=group.kind==='control_signal'?'signal in':'wide technical range in'
+ const what=group.kind==='control_signal'?'signal in':'wide spread between qPCR wells in'
  // Every plate has its own controls with the same name; a biological sample is on one plate only.
  const where=group.kind==='control_signal'&&group.plate?` on ${group.plate}`:''
- return `${group.sample}${where} · ${what} ${group.assays.length===1?group.assays[0]:`${group.assays.length} assays`}`
+ return `${group.sample}${where} · ${what} ${group.assays.length===1?group.assays[0]:`${group.assays.length} genes`}`
 }

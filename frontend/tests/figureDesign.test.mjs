@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadTs as load} from './loadTs.mjs'
-const {seriesDodge,spreadLabels,flowLegend}=await load('figureLayout')
+const {seriesDodge,spreadLabels,flowLegend,pointOffsets,edgeRoom,MAX_TIME_SLOT,TIME_DOT_SLOT}=await load('figureLayout')
 const {figureTheme,FIGURE_THEMES}=await load('figureTheme')
 const {readoutRows}=await load('figureReadout')
 const {conditionDots}=await load('statisticsDots')
@@ -60,11 +60,30 @@ test('the readout summarises each series and time point in time order',()=>{
  assert.equal(ct[0].center,21);assert.ok(Math.abs(ct[0].spread-Math.SQRT2)<1e-12,'Ct spread is the sample SD')
 })
 
-test('statistics dots turn biological ΔCt into log2 fold changes against the baseline mean',()=>{
- const dots=conditionDots([{condition:'base',is_baseline:true,delta_ct_values:[5,7]},{condition:'treated',is_baseline:false,delta_ct_values:[3,4]},{condition:'empty',is_baseline:false}])
+test('statistics dots turn ΔCt into log2 fold changes against each condition\'s own control',()=>{
+ const group=(condition,values,is_baseline=false)=>({condition,is_baseline,delta_ct_values:values,samples:values.map((_,i)=>`${condition}.${i+1}`)})
+ const dots=conditionDots([group('base',[5,7],true),group('treated',[3,4]),{condition:'empty',is_baseline:false}],[{condition:'treated',baseline_samples:['base.1','base.2']}])
  assert.deepEqual(dots.values.base,[1,-1]);assert.deepEqual(dots.values.treated,[3,2]);assert.deepEqual(dots.values.empty,[])
  assert.ok(dots.domain[0]<-1&&dots.domain[1]>3)
- assert.equal(conditionDots([{condition:'x',is_baseline:false,delta_ct_values:[1]}]),null,'no baseline means no fold changes')
+ const own=conditionDots([group('ctrl A',[10,10],true),group('A',[8]),group('ctrl B',[6,6],true),group('B',[5])],[{condition:'A',baseline_samples:['ctrl A.1','ctrl A.2']},{condition:'B',baseline_samples:['ctrl B.1','ctrl B.2']}])
+ assert.deepEqual(own.values,{'ctrl A':[0,0],A:[2],'ctrl B':[0,0],B:[1]},'controls are never pooled')
+ assert.equal(conditionDots([group('x',[1])],[]),null,'no control means no fold changes')
+ const part=conditionDots([group('ctrl',[10,10,40],true),group('A',[8])],[{condition:'A',baseline_samples:['ctrl.1','ctrl.2']}])
+ assert.deepEqual(part.values.A,[2],'a control culture left out for this condition does not count')
+ const failed=conditionDots([{condition:'ctrl',is_baseline:true,samples:['ctrl.1','ctrl.2','ctrl.3'],delta_ct_values:[10,10]},group('A',[8])],[{condition:'A',baseline_samples:['ctrl.1','ctrl.2']}])
+ assert.deepEqual(failed.values.A,[],'which cultures the values belong to is unknown, so no dots are drawn')
+ const partOfItself=conditionDots([{...group('ctrl',[5,5,8],true),baseline_samples:['ctrl.1','ctrl.2']}],[])
+ assert.deepEqual(partOfItself.values.ctrl,[0,0,-3],'a control is set against the cultures that define its 1×')
+ const legacy=conditionDots([{condition:'base',is_baseline:true,delta_ct_values:[5,7]},{condition:'treated',is_baseline:false,delta_ct_values:[3]}],[{condition:'treated'}])
+ assert.deepEqual(legacy.values.treated,[3],'results saved without control names have one shared control')
+})
+
+test('every culture gets its own visible dot, evenly spread around the middle',()=>{
+ assert.deepEqual(pointOffsets(1,30,4),[0])
+ const three=pointOffsets(3,40,4)
+ assert.equal(three[1],0);assert.equal(three[0],-three[2]);assert.ok(three[2]-three[1]>=8,'dots of three cultures do not overlap')
+ const many=pointOffsets(20,40,4)
+ assert.ok(many.at(-1)<=20&&many[0]>=-20,'many dots stay inside their slot')
 })
 
 test('figure theme is stored with the presentation and validated',()=>{
@@ -81,4 +100,13 @@ test('sharing the y-axis keeps every per-plot axis choice except the shared flag
  assert.equal(next.plotOverrides[key].axes.sharedY,true);assert.equal(next.plotOverrides[key].axes.yScale,'linear');assert.equal(next.plotOverrides[key].axes.yLabel,'Custom')
  assert.equal(next.plotOverrides[plotKey('ct','ACTA1')].axes.sharedY,false,'other quantities are untouched')
  assert.equal(base.plotDefaults.expression.axes.sharedY,false,'the input is not mutated')
+})
+
+test('the first and last time point keep room for every series and every culture',()=>{
+ for(const count of [1,2,4,8])for(const size of [2,4.2,8]){
+  const outermost=Math.max(...seriesDodge(count,MAX_TIME_SLOT,false).offsets)+Math.max(...pointOffsets(3,TIME_DOT_SLOT,size))+size
+  assert.ok(edgeRoom(count,false,size)>=outermost,`${count} series, dots of ${size}`)
+  const {offsets,barWidth}=seriesDodge(count,MAX_TIME_SLOT,true)
+  assert.ok(edgeRoom(count,true,size)>=Math.max(...offsets)+barWidth/2)
+ }
 })

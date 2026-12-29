@@ -63,21 +63,21 @@ def summarize_results(
     comparison_controls: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     if not target_assay:
-        raise ValueError("Select a target assay.")
+        raise ValueError("Select a target gene.")
     if not reference_assays:
-        raise ValueError("Select at least one reference assay.")
+        raise ValueError("Select at least one reference gene.")
     if target_assay in reference_assays:
-        raise ValueError("The target assay cannot also be a reference assay.")
+        raise ValueError("The target gene cannot also be a reference gene.")
     baselines = all_controls(comparison_controls) if comparison_controls else list(dict.fromkeys(baseline_samples or ([baseline_sample] if baseline_sample else [])))
     if not baselines:
-        raise ValueError("Select at least one baseline biological sample.")
+        raise ValueError("Select at least one control sample.")
     if not math.isfinite(hit_threshold) or hit_threshold <= 0:
         raise ValueError("The hit threshold must be finite and positive.")
     if len(set(reference_assays)) != len(reference_assays):
-        raise ValueError("Reference assays must be unique.")
+        raise ValueError("Each reference gene can be selected only once.")
     excluded = set(excluded_samples or [])
     if excluded.intersection(baselines):
-        raise ValueError("Baseline samples cannot also be excluded.")
+        raise ValueError("A control sample cannot also be excluded.")
 
     available_runs = {str(record.get("run_id")) for record in raw_records if record.get("run_id")}
     if run_id is None:
@@ -90,7 +90,7 @@ def summarize_results(
     run_sample_names = {str(r.get("sample")) for r in raw_records if run_id is None or r.get("run_id") == run_id}
     technical = set(technical_control_samples) if technical_control_samples is not None else {s for s in run_sample_names if is_technical_control(s)}
     if technical.intersection(baselines):
-        raise ValueError("Technical controls cannot define a biological baseline. Change their role explicitly if the label was misclassified.")
+        raise ValueError("A technical control (no template) cannot be the control of a comparison. If the label was read wrongly, change its role under Check samples.")
     unknown = (set(baselines) | set(sample_groups or {}) | excluded | technical) - run_sample_names
     if unknown:
         raise ValueError(f"Unknown sample assignments in the selected run: {', '.join(sorted(unknown))}.")
@@ -107,11 +107,11 @@ def summarize_results(
         }
     )
     if target_assay not in assays:
-        raise ValueError(f"Target assay '{target_assay}' is not present in this run.")
+        raise ValueError(f"Target gene '{target_assay}' is not present in this run.")
     missing_references = [assay for assay in reference_assays if assay not in assays]
     if missing_references:
         raise ValueError(
-            f"Reference assay(s) not present in this run: {', '.join(missing_references)}."
+            f"Reference gene(s) not present in this run: {', '.join(missing_references)}."
         )
 
     excluded_wells = excluded_measurements or {}
@@ -221,11 +221,14 @@ def summarize_results(
     # Time points before a later baseline keep their condition in the saved setup but have no fold change to test.
     tested_groups = {s: g for s, g in biological_groups.items() if s not in before}
     statistics = summarize_groups(rows, tested_groups, effective, hit_threshold, statistics_method, assumptions_confirmed,
-                                  f"All non-baseline conditions in this analysis {FAMILIES[plan.mode]}")
+                                  f"All conditions of this gene {FAMILIES[plan.mode]}",
+                                  chosen_controls=[s for controls in plan.controls.values() for s in controls], own_controls=plan.mode == "condition")
     return {
         "method_version": "3.3",
         "baseline_matching": plan.mode,
-        "comparison_controls": comparison_controls or {},
+        # Under the labels of this result, which name a dose the scientist recorded separately.
+        "comparison_controls": {biological_groups[s]: comparison_controls[g] for s, g in (sample_groups or {}).items()
+                                if s in biological_groups and g in comparison_controls} if comparison_controls else {},
         "comparison_warnings": plan.warnings,
         "baseline_groups": [{"concentration_nm": key if plan.mode == "concentration" else None, "control": plan.labels[key], "baseline_samples": controls,
                              "effective_baseline_samples": resolved.baselines[key].samples if key in resolved.baselines else [],
@@ -248,7 +251,7 @@ def summarize_results(
         "reference_assays": reference_assays,
         "baseline_sample": "; ".join(effective),
         "baseline_delta_ct": next(iter(baseline_values.values())) if len(baseline_values) == 1 else None,
-        "reference_method": "Arithmetic mean of reference-assay Ct means",
+        "reference_method": "Arithmetic mean of the reference genes' mean Ct",
         "excluded_measurement_count": sum(
             1
             for record in run_records

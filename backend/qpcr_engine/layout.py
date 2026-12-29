@@ -131,7 +131,7 @@ def _shared_name_checks(records: list[Record], is_control: IsControl, confirmed:
                        "sample": sample, "wells": found, "wells_per_assay": count,
                        "blocking": True,
                        "message": f"“{sample}” is on {count} wells for one gene. Name the separate samples in the plate layout, "
-                                  "or confirm that these wells are technical replicates of one sample."})
+                                  "or confirm that these wells are qPCR wells of one culture."})
     return checks
 
 

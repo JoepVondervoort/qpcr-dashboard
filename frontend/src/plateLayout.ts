@@ -7,6 +7,13 @@ export type FillOptions={block:BlockShape;order:'across'|'down';perGene:boolean}
 export type FillResult={assignments:Record<string,string>;blocks:number;unnamedBlocks:number;unused:number}
 export type GridResult={assignments:Record<string,string>;problems:string[]}
 
+/** Exports do not always state the plate size, so the wells decide: a well outside 96 positions means a 384-well plate. */
+export function plateSizeOf(size:number|null|undefined,wells:Iterable<string>):96|384 {
+ if(size===384)return 384
+ for(const well of wells){const place=parseWell(well);if(place&&(place.row>=8||place.col>=12))return 384}
+ return 96
+}
+
 export function plateDimensions(size:number|null|undefined):{rows:number;cols:number} {
  return size===384?{rows:16,cols:24}:{rows:8,cols:12}
 }

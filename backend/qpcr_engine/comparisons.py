@@ -60,6 +60,10 @@ def _per_condition(samples: list[str], groups: dict[str, str], chosen: dict[str,
         doses, control_doses = _doses(own, concentrations), _doses(controls, concentrations)
         if doses and control_doses and doses != control_doses:
             warnings.append(f"{condition} ({_dose_text(doses)}) is compared with {control_names} ({_dose_text(control_doses)}), a different concentration.")
+        parts = {groups[s]: sum(groups[c] == groups[s] for c in controls) for s in controls}
+        warnings += [f"Control {label} uses {count} of its {len(members[label])} cultures." if label == condition
+                     else f"{condition} is compared with {count} of the {len(members[label])} cultures of {label}."
+                     for label, count in parts.items() if count < len(members[label])]
     used = {s for condition in members for s in chosen[condition]}
     for s in sorted(used):
         if s not in chosen[groups[s]]:
@@ -101,12 +105,11 @@ def comparison_notes(plan: Comparisons, resolved: Resolved) -> list[str]:
     several = len(plan.controls) > 1
     notes = [f"{plan.labels[key]}: {b.note}" if several and plan.labels[key] else b.note for key, b in resolved.baselines.items() if b.note]
     if plan.mode == "concentration":
-        return ["Each sample is compared with baseline controls at the same concentration; doses are not pooled.", *notes]
+        return ["Each sample is compared with controls at the same concentration; doses are not pooled.", *notes]
     if plan.mode == "condition":
-        lead = ["Each condition is compared with its own chosen control."] if several else []
-        return [*lead, *plan.warnings, *notes, *(f"No fold change versus {plan.labels[key]}: {reason}" for key, reason in resolved.problems.items())]
+        return [*plan.warnings, *notes, *(f"No fold change versus {plan.labels[key]}: {reason}" for key, reason in resolved.problems.items())]
     return notes
 
 
-FAMILIES = {"condition": "versus each condition's own control samples", "concentration": "versus concentration-matched baseline samples",
-            "shared": "versus the selected baseline samples"}
+FAMILIES = {"condition": "versus each condition's own control samples", "concentration": "versus control samples at the same concentration",
+            "shared": "versus the selected control samples"}

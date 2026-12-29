@@ -137,7 +137,7 @@ def _parse_rows(
             sample = str(sample_value).strip() if sample_value is not None else ""
             if not sample or not assay:
                 warnings.append(
-                    f"{sheet_name} row {row_index + 1}: missing sample or assay assignment."
+                    f"{sheet_name} row {row_index + 1}: missing sample or gene name."
                 )
 
             omit_value = (

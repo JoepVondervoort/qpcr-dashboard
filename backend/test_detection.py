@@ -66,7 +66,7 @@ def test_target_not_detected_at_baseline_is_normalized_to_the_first_measurable_d
 
 def test_without_time_points_an_undetected_baseline_is_still_an_error():
     records, _, groups = time_course({0: [(None, None), (None, None)], 7: [(25.0, 25.0), (25.0, 25.0)]})
-    with pytest.raises(ValueError, match="not detected in baseline sample"):
+    with pytest.raises(ValueError, match="not detected in control sample"):
         summarize_results(records, "TARGET", ["REF"], baseline_samples=["cells_day0.1", "cells_day0.2"], sample_groups=groups)
 
 

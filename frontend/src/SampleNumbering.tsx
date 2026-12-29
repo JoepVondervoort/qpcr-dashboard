@@ -43,17 +43,22 @@ function LateQuestion({layout,group,busy,onAnswer,onLayout}:{layout:AutoLayout;g
 
 type NoticeProps={layouts:AutoLayout[];busy:boolean;onRename:()=>void;onUndo:()=>void;onAnswer:(change:LayoutChange,answer:string)=>void}
 
+/** What was assumed when numbering, and the questions only the scientist can answer. */
+export function NumberingDetails({layouts,busy,onAnswer,onLayout}:{layouts:AutoLayout[];busy:boolean;onAnswer:(change:LayoutChange,answer:string)=>void;onLayout:()=>void}) {
+ const doubts=doubtsOf(layouts)
+ const questions=layouts.flatMap(layout=>(layout.late??[]).map(group=>({layout,group})))
+ return <><Summaries entries={layouts}/>
+  {doubts.length>0&&<p className="numbering-doubt">Check the plate layout: {doubts.join(' ')}</p>}
+  {questions.length>0&&<ul className="late-questions" aria-label="Wells for you to decide">{questions.map(({layout,group})=><LateQuestion key={`${key(layout)}:${group.wells[0]}`} layout={layout} group={group} busy={busy} onAnswer={onAnswer} onLayout={onLayout}/>)}</ul>}
+  <p>The export has no conditions, so the numbered samples are one group, “All samples”. Paste your sample names to see your conditions; <strong>Plate &amp; samples</strong> shows every well with its sample and condition.</p></>
+}
+
 /** After numbering: what was assumed, the questions left for the scientist, and the ways forward (names, or undo). */
 export function NumberedSamplesNotice({layouts,busy,onRename,onUndo,onAnswer}:NoticeProps) {
  if(!layouts.length)return null
- const doubts=doubtsOf(layouts)
- const questions=layouts.flatMap(layout=>(layout.late??[]).map(group=>({layout,group})))
  return <section className="next-step numbered-notice" aria-labelledby="numbered-samples-heading">
   <div><p className="eyebrow">Sample names</p><h3 id="numbered-samples-heading">The workbench numbered the samples</h3>
-   <Summaries entries={layouts}/>
-   {doubts.length>0&&<p className="numbering-doubt">Check the plate layout: {doubts.join(' ')}</p>}
-   {questions.length>0&&<ul className="late-questions" aria-label="Wells for you to decide">{questions.map(({layout,group})=><LateQuestion key={`${key(layout)}:${group.wells[0]}`} layout={layout} group={group} busy={busy} onAnswer={onAnswer} onLayout={onRename}/>)}</ul>}
-   <p>The export has no conditions, so the numbered samples are one group, “All samples”. Paste your sample names to see your conditions; <strong>Plate &amp; samples</strong> shows every well with its sample and condition.</p></div>
+   <NumberingDetails layouts={layouts} busy={busy} onAnswer={onAnswer} onLayout={onRename}/></div>
   <div className="question-actions"><button onClick={onRename}>Give the samples their names</button>
    <button className="quiet-button" disabled={busy} onClick={onUndo}>{busy?'Working…':'Undo numbering'}</button></div>
  </section>

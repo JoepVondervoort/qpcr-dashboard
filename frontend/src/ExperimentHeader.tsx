@@ -27,7 +27,7 @@ export function ExperimentSummary({experiment}:{experiment:Experiment}) {
  const summary=experiment.library_summary
  const runs=experiment.parsed_summary?.runs?.length??0
  return <p className="experiment-summary">
-  {summary&&<span>{count(summary.assay_count,'assay')}</span>}<span>{count(runs,'run')}</span>{summary&&<span>{count(summary.biological_sample_count,'biological sample')}</span>}
+  {summary&&<span>{count(summary.assay_count,'gene')}</span>}<span>{count(runs,'run')}</span>{summary&&<span>{count(summary.biological_sample_count,'culture')}</span>}
  </p>
 }
 

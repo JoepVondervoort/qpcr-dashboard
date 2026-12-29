@@ -11,7 +11,7 @@ from scipy import stats
 
 def normality(values: list[float]) -> dict[str, Any]:
     if len(values) < 3:
-        return {"status": "not_assessable", "p_value": None, "reason": "Shapiro–Wilk needs at least three biological observations."}
+        return {"status": "not_assessable", "p_value": None, "reason": "Shapiro–Wilk needs at least three cultures."}
     if len(set(values)) == 1:
         return {"status": "not_assessable", "p_value": None, "reason": "Constant observations do not support a normality assessment."}
     if len(values) > 5000:
@@ -34,22 +34,31 @@ def holm(p_values: list[float]) -> list[float]:
 
 
 def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], baselines: list[str],
-                     threshold: float, method: str, confirmed: bool, family: str) -> dict[str, Any]:
+                     threshold: float, method: str, confirmed: bool, family: str, *, chosen_controls: list[str] | None = None,
+                     own_controls: bool = False) -> dict[str, Any]:
+    """Summaries and tests per condition.
+
+    baselines define 1×; chosen_controls also names controls that could not (a failed control is still no treatment).
+    With own_controls, a condition that is its own control stays one when a replicate is left out of its average.
+    """
     if method not in {"descriptive", "welch"}:
         raise ValueError("Supported statistics modes are descriptive and welch; paired/repeated designs require a different model.")
     if method == "welch" and not confirmed:
-        raise ValueError("Confirm independent biological samples and the distribution assumptions before requesting Welch tests.")
+        raise ValueError("Confirm that the cultures are independent, and the distribution assumptions, before requesting Welch tests.")
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         label = assignments.get(row["sample"], "").strip()
         if label:
             groups.setdefault(label, []).append(row)
-    baseline_set = set(baselines)
+    baseline_set, control_set = set(baselines), {*baselines, *(chosen_controls or [])}
+
+    def is_control_condition(members: list[dict[str, Any]]) -> bool:
+        names = {r["sample"] for r in members}
+        return names <= control_set or own_controls and bool(names & control_set & set(members[0].get("baseline_samples", baselines)))
     # Controls are a distinct group; mixed control/treatment labels are ambiguous.
     for label, members in groups.items():
-        membership = [r["sample"] in baseline_set for r in members]
-        if any(membership) and not all(membership):
-            raise ValueError(f"Condition '{label}' mixes baseline and treatment samples. Give controls their own condition.")
+        if any(r["sample"] in control_set for r in members) and not is_control_condition(members):
+            raise ValueError(f"Condition '{label}' mixes control and treated samples. Give the controls their own condition.")
     by_sample = {r["sample"]: r for r in rows}
     separate_controls = len({tuple(sorted(r.get("baseline_samples", baselines))) for r in rows}) > 1
     all_controls = [r["delta_ct"] for r in rows if r["sample"] in baseline_set and r["delta_ct"] is not None]
@@ -58,18 +67,18 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
     for label, members in groups.items():
         group_baseline = members[0].get("baseline_samples", baselines)
         if any(set(r.get("baseline_samples", baselines)) != set(group_baseline) for r in members):
-            raise ValueError(f"Condition '{label}' mixes samples with different baseline controls. Keep them in separate conditions.")
+            raise ValueError(f"Condition '{label}' mixes samples with different controls. Keep them in separate conditions.")
         controls = [by_sample[s]["delta_ct"] for s in group_baseline if by_sample[s]["delta_ct"] is not None]
         valid = [r for r in members if r["delta_ct"] is not None]
         values = [r["delta_ct"] for r in valid]
         folds = [r["fold_change"] for r in valid if r["fold_change"] is not None]
-        is_baseline = all(r["sample"] in baseline_set for r in members)
+        is_baseline = is_control_condition(members)
         summaries.append({"condition": label, "samples": [r["sample"] for r in members],
                           "n": len(valid), "incomplete_n": len(members)-len(valid),
                           "fold_change_mean": mean(folds) if folds else None,
                           "fold_change_sd": stdev(folds) if len(folds)>1 else None,
                           "delta_ct_values": values, "normality": normality(values),
-                          "is_baseline": is_baseline,
+                          "is_baseline": is_baseline, "baseline_samples": group_baseline,
                           "above_threshold": bool(folds and mean(folds)>=threshold) if not is_baseline else None,
                           "replicates_above_threshold": sum(v>=threshold for v in folds) if not is_baseline else None})
         if is_baseline:
@@ -82,7 +91,7 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         if problem:
             comparison["reason"] = problem
         elif method == "welch":
-            comparison["reason"] = "At least two complete biological samples per group are required."
+            comparison["reason"] = "At least two complete cultures per condition are required."
             if len(values)>=2 and len(controls)>=2:
                 if len(set(values)) == 1 and len(set(controls)) == 1:
                     comparison["reason"] = "Both groups have zero variance; a t-test is not estimable."
@@ -102,7 +111,7 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         if p is not None and p < 0.05:
             diagnostic_warnings.append(f"{group['condition']}: Shapiro–Wilk indicates departure from normality. Review the model before interpreting t-test results.")
         if group["n"] < 3:
-            diagnostic_warnings.append(f"{group['condition']}: fewer than three complete biological samples; normality cannot be assessed and inferential results are exploratory.")
+            diagnostic_warnings.append(f"{group['condition']}: fewer than three complete cultures; normality cannot be assessed and inferential results are exploratory.")
     tested = [c for c in comparisons if c["status"] == "tested"]
     # Include every planned comparison in family size, even if some are not estimable.
     adjusted = holm([c["p_value"] if c["status"] == "tested" else 1.0 for c in comparisons])
@@ -112,9 +121,9 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
     return {"method": method, "software": f"SciPy {scipy.__version__}", "alpha": 0.05,
             "adjustment": "Holm", "family": family,
             "planned_comparison_count": len(comparisons), "tested_comparison_count": len(tested),
-            "design_confirmed": confirmed, "control_normality": {"status": "not_assessable", "p_value": None, "reason": "Controls of different comparisons are diagnosed separately, never pooled; see each baseline condition."} if separate_controls else normality(all_controls),
+            "design_confirmed": confirmed, "control_normality": {"status": "not_assessable", "p_value": None, "reason": "The controls of different comparisons are checked separately, never pooled; see each control above."} if separate_controls else normality(all_controls),
             "groups": summaries, "comparisons": comparisons,
-            "warnings": diagnostic_warnings + ["Technical wells are averaged within biological samples and never counted as independent biological replicates.",
+            "warnings": diagnostic_warnings + ["The qPCR wells of a culture are averaged first and never counted as separate replicates.",
                          "These comparisons do not support paired, repeated-measure, nested or multi-factor designs.",
                          "Confidence intervals are individual 95% intervals on Delta Ct differences, not simultaneous intervals.",
                          "Fold-change threshold crossing and statistical evidence are separate assessments."]}

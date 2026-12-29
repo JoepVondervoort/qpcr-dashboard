@@ -25,9 +25,10 @@ function withoutTreatment(condition:string,conditions:ConditionRow[]):ConditionR
 
 /**
  * Proposes a control per condition from one set of control samples: at the same dose, or the only controls there are.
- * A condition for which that is unclear is left out, so the scientist is asked.
+ * A condition for which that is unclear is left out, so the scientist is asked. "CMV + DOX" is paired with "CMV - DOX"
+ * unless the control was chosen by the scientist: then pairs only fill what that control leaves open.
  */
-export function fillControls(rows:SetupSample[],groups:Groups,baselines:string[]):ComparisonControls {
+export function fillControls(rows:SetupSample[],groups:Groups,baselines:string[],chosen=false):ComparisonControls {
  const conditions=conditionRows(rows,groups),controls=rows.filter(row=>baselines.includes(row.name)),controlDoses=dosesOf(controls)
  const atDose=(dose:number|null)=>controls.filter(row=>sampleConcentration(row.name,row.metadata)===dose).map(row=>row.name)
  const pairs=conditions.flatMap(row=>{const plain=withoutTreatment(row.condition,conditions);return plain?[[row,plain] as const]:[]})
@@ -39,7 +40,8 @@ export function fillControls(rows:SetupSample[],groups:Groups,baselines:string[]
   if(row.samples.some(name=>baselines.includes(name)))return [[row.condition,matched(row)] as const]
   const plus=pairs.find(([treated])=>treated===row)?.[1],plain=pairs.find(([,untreated])=>untreated===row)?.[1]
   const pair=plus??plain
-  return [[row.condition,pair&&!pair.samples.some(name=>baselines.includes(name))?pair.samples:matched(row)] as const]
+  const paired=pair&&!pair.samples.some(name=>baselines.includes(name))?pair.samples:[],shared=matched(row)
+  return [[row.condition,(chosen?shared.length:!paired.length)?shared:paired] as const]
  })
  return Object.fromEntries(filled.filter(([,samples])=>samples.length>0))
 }
@@ -57,16 +59,23 @@ export function usedBy(controls:ComparisonControls,row:ConditionRow):string[] {
  return Object.entries(controls).filter(([condition,samples])=>condition!==row.condition&&samples.some(name=>row.samples.includes(name))).map(([condition])=>condition)
 }
 
-/** Chooses a control; the conditions it comes from become controls themselves and define their own 1×. */
-export function chooseControl(controls:ComparisonControls,conditions:ConditionRow[],condition:string,samples:string[]):ComparisonControls {
- const next={...controls,[condition]:samples}
- const own=conditions.filter(row=>{const used=row.samples.filter(name=>samples.includes(name));return used.length>0&&!used.every(name=>(next[row.condition]??[]).includes(name))})
- return {...next,...Object.fromEntries(own.map(row=>[row.condition,row.samples]))}
-}
-
-/** Keeps each choice when conditions are renamed in Check samples. */
-export function movedControls(controls:ComparisonControls,before:Groups,after:Groups):ComparisonControls {
- return Object.fromEntries(Object.entries(before).filter(([sample,condition])=>controls[condition]&&after[sample]).map(([sample,condition])=>[after[sample],controls[condition]]))
+/** The choice for every condition, and the earlier choice of conditions that became a control because another one uses them. */
+export type ControlChange={controls:ComparisonControls;displaced:ComparisonControls}
+/**
+ * Chooses a control; the conditions it comes from become controls themselves and define their own 1×. When nothing uses
+ * such a condition any more, it gets its earlier control back, so choosing a wrong one by mistake leaves no trace.
+ */
+export function chooseControl(controls:ComparisonControls,conditions:ConditionRow[],condition:string,samples:string[],displaced:ComparisonControls={}):ControlChange {
+ const {[condition]:_own,...earlier}=displaced,next={...controls,[condition]:samples}
+ const free=conditions.filter(row=>Object.hasOwn(earlier,row.condition)&&!usedBy(next,row).length)
+ // Only a condition that is still its own control; it may have been given another control in the meantime.
+ const restored={...next,...Object.fromEntries(free.filter(row=>sameSet(next[row.condition]??[],row.samples)).map(row=>[row.condition,earlier[row.condition]]))}
+ const needed=conditions.filter(row=>{const used=row.samples.filter(name=>samples.includes(name));return used.length>0&&!used.every(name=>(restored[row.condition]??[]).includes(name))})
+ return {
+  controls:{...restored,...Object.fromEntries(needed.map(row=>[row.condition,row.samples]))},
+  displaced:{...Object.fromEntries(Object.entries(earlier).filter(([name])=>!free.some(row=>row.condition===name))),
+   ...Object.fromEntries(needed.filter(row=>row.condition!==condition&&restored[row.condition]?.length).map(row=>[row.condition,restored[row.condition]]))},
+ }
 }
 
 /** The condition(s) the control samples come from; null when only some of a condition's samples were chosen. */
@@ -81,6 +90,12 @@ export function doseWarning(row:ConditionRow,samples:string[],conditions:Conditi
  const doses=dosesOf(conditions.flatMap(other=>other.rows).filter(other=>samples.includes(other.name)))
  if(!row.doses.length||!doses.length||sameSet(row.doses.map(String),doses.map(String)))return null
  return `Different concentration: ${doseText(row.doses)} is compared with ${doseText(doses)}.`
+}
+
+/** Some cultures of a control left out: allowed, for example when one failed, but never unmentioned. */
+export function partialWarning(samples:string[],conditions:ConditionRow[]):string|null {
+ const parts=conditions.map(row=>({row,used:row.samples.filter(name=>samples.includes(name)).length})).filter(({row,used})=>used>0&&used<row.samples.length)
+ return parts.length?`Uses ${parts.map(({row,used})=>`${used} of the ${row.samples.length} cultures of ${row.condition}`).join(' and ')} as control.`:null
 }
 
 export function controlIssues(controls:ComparisonControls,conditions:ConditionRow[]):string[] {

@@ -20,3 +20,9 @@ test('legacy pooled-dose results are stale even at the current mapping revision'
  assert.equal(doses.analysisStale({context_revision:2,requires_concentration_review:true},2),true)
  assert.equal(doses.analysisStale({context_revision:2,baseline_matching:'concentration'},2),false)
 })
+
+test('a dose at the end of a label is not repeated',()=>{
+ const once=doses.withConcentration('p21 25 nM + DOX 1 uM',25)
+ assert.equal(once,'p21 25 nM + DOX 1 uM · 25 nM')
+ assert.equal(doses.withConcentration(once,25),once)
+})

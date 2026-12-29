@@ -80,7 +80,7 @@ def test_all_references_required_and_incomplete_baseline_rejected():
     rows = records() + [dict(sample='base.1', assay='R2', ct=21), dict(sample='base.2',assay='R2',ct=21)]
     result = calculate(rows, reference_assays=['R','R2'])
     assert next(r for r in result['samples'] if r['sample']=='drug.1')['fold_change'] is None
-    with pytest.raises(ValueError, match=r'drug\.1 have no detected, non-excluded value for reference assay\(s\) R2'):
+    with pytest.raises(ValueError, match=r'drug\.1 have no usable Ct for reference gene\(s\) R2'):
         calculate(rows, reference_assays=['R','R2'], baseline_samples=['drug.1'])
 
 
@@ -94,7 +94,7 @@ def test_exclusion_preserves_raw_and_cannot_exclude_baseline():
     result = calculate(rows, excluded_samples=['drug.1'])
     assert len(rows)==18
     assert 'drug.1' not in [r['sample'] for r in result['samples']]
-    with pytest.raises(ValueError, match='Baseline'):
+    with pytest.raises(ValueError, match='control sample cannot also be excluded'):
         calculate(excluded_samples=['base.1'])
 
 
@@ -250,7 +250,7 @@ def test_technical_controls_do_not_affect_normalization_groups_or_statistics():
     assert result['technical_control_samples'] == ['H₂O control']
     assert result['technical_control_measurement_count'] == 2
     assert 'H₂O control' not in result['sample_groups']
-    with pytest.raises(ValueError, match='Technical controls'):
+    with pytest.raises(ValueError, match='technical control'):
         calculate(rows,baseline_samples=['H₂O control'])
     override = calculate(rows,technical_control_samples=[])
     assert any(r['sample']=='H₂O control' for r in override['samples'])

@@ -17,25 +17,27 @@ anywhere.
   import notes; the workbench imports raw measurements and calculates its own analysis.
   Files containing only lab plans need a corresponding qPCR results file.
 - Analyzes an experiment spread over several plates as one run with a shared
-  baseline, or keeps the plates as separate runs. Plates can be added later.
-- Shows raw Ct values as a heatmap, plate map and table immediately after import.
+  control, or keeps the plates as separate runs. Plates can be added later.
+- Shows raw Ct values as a plate map, table and heatmap immediately after import.
 - Reads the plate layout from the Ct values when an export has no sample names:
   replicate wells are found and the samples numbered, the same number for the same
   sample in every gene. It asks when the pattern is unclear, or when one placeholder
   name covers a whole plate. Real names can be pasted over the numbers in one go, filled
   from a list in pipetting order, pasted from an Excel plate grid, or drawn on the plate.
-- Normalizes target genes to one or more reference genes and a group of baseline
-  samples, separately for each run.
-- Detects explicit molar concentrations in sample names and matches each sample
-  to baseline controls at the same dose. Concentrations remain separate in
-  summaries, figures and statistical comparisons; missing matched controls stop
-  calculation until corrected.
+- Reads replicates from the plate when all wells of a condition share one name: separate
+  cultures, each measured in a few qPCR wells. It says so, and one click confirms or changes it.
+- Normalizes target genes to one or more reference genes, separately for each run, and
+  compares every condition with its own control: the same dose of scrambled siRNA for a
+  dose series, or `CMV - DOX` for `CMV + DOX`. Every choice can be changed; comparing
+  different doses gives a warning.
+- Shows every culture as a dot, with n and the control on the axis. Click a dot to see how
+  its fold change was calculated, from the Ct of each qPCR well onwards.
 - Recognizes reference-gene stability experiments ("housekeeping genes", "hkg") and,
   once you confirm, ranks the candidate genes by geNorm M and pairwise variation and
   plots their raw Ct per condition, without fold changes.
-- Flags signal in no-template controls and wide spread between technical replicates,
+- Flags signal in no-template controls and wide spread between the qPCR wells of a culture,
   and records every exclusion and review note in an audit trail.
-- Summarizes biological replicates. For a confirmed independent-group design it runs
+- Summarizes the cultures of each condition. For a confirmed independent-group design it runs
   Welch tests with Holm correction.
 - Exports figures as vector SVG, 600 dpi PNG and PDF, together with the plotted data
   (CSV) and the methods and settings used (JSON).
@@ -92,9 +94,9 @@ copy the folder. The workbench only accepts connections from your own computer.
 
 ## Using the workbench
 
-1. **Import.** Choose **Upload results** or drop export files anywhere in the window.
+1. **Import.** Choose **+ Upload results** or drop export files anywhere in the window.
    With several files, say whether they are separate experiments or plates of one
-   experiment. The raw Ct overview opens straight away. Each instrument run is kept
+   experiment. The plate with its raw Ct values opens straight away. Each instrument run is kept
    separate unless you combine plates into one run.
 2. **Name the samples on the plate** if the export does not. The workbench numbers
    them when the plate pattern is clear, or offers its guess when it is not.
@@ -104,15 +106,17 @@ copy the folder. The workbench only accepts connections from your own computer.
    grouped treatments and concentrations under **Check samples**. Expand individual
    samples for optional fields, then choose **Save and continue**.
 4. **Choose comparisons.** Confirm the reference genes and comparison controls.
-   The preview keeps doses separate: 50 nM treatments use 50 nM controls. Choose
-   **Save and continue**, review the summary, then **Calculate expression**. A reference-gene
-   stability experiment skips this step: its results appear on the dashboard as
+   The table shows what each condition is compared with: 50 nM treatments use 50 nM
+   controls unless you choose otherwise. Choose **Save and continue**, review the summary, then **Calculate expression**. A reference-gene
+   stability experiment skips this step: its results appear on the Overview as
    soon as the samples are named.
-5. **Review quality.** The QC review lists control signals and technical replicates
-   with a Ct range above 1 cycle (adjustable). Exclude wells with a reason, or mark a
+5. **Answer what needs a check.** One line above the results lists what the workbench
+   assumed or found: how replicates were read, control signals, and cultures whose qPCR
+   wells differ by more than 1 cycle (adjustable). Exclude wells with a reason, or mark a
    finding as reviewed with a note.
-6. **Inspect and export.** Use **Overview**, **All genes**, **Statistics** and
-   **History** to explore the results. Every figure has an **Export** menu.
+6. **Inspect and export.** The **Overview** starts with the chart of one gene and its
+   numbers, then shows all genes in one heatmap. **All genes**, **Statistics** and
+   **History** show the rest. Every figure has an **Export** menu.
 
 The **Experiments** page lists all imports, and the **Gene explorer** shows one gene
 across experiments and runs. The [user guide](docs/user-guide.md) describes every
@@ -123,18 +127,17 @@ view and setting.
 The main analysis choices are listed here so that results can be interpreted and
 reported correctly. The [user guide](docs/user-guide.md) gives the full details.
 
-- Technical wells are averaged within each biological sample. They do not increase
-  the biological n.
+- The qPCR wells of a culture are averaged (technical replicates). They do not increase
+  n, which is the number of cultures (biological replicates).
 - With several reference genes, the reference value is the arithmetic mean of their
   Ct means. Under the usual equal-efficiency assumption, this equals the geometric
   mean of their quantities. Every selected reference gene must be present for a
   sample to receive a normalized result.
-- The baseline is the mean ΔCt of the selected baseline biological samples at the
-  same concentration (or all selected controls when no concentrations are recorded). A target
-  that is not detected in every baseline sample is normalized to the first later
+- 1× is the mean ΔCt of the control cultures chosen for a condition. A target
+  that is not detected in every control sample is normalized to the first later
   time point where it is, and the figure says so.
 - Instrument runs are never pooled unless you combine their plates into one run,
-  and a sample's wells are never pooled across plates. Biological replicates are
+  and a sample's wells are never pooled across plates. Cultures are
   not combined automatically.
 - No-template controls (for example H2O, water and NTC) are recognized and excluded
   from normalization and statistics. They remain visible in the raw data.

@@ -91,6 +91,50 @@ def test_no_usable_control_at_all_is_an_error():
         calculate(rows(missing=[(c, "T") for c in ("CMV - DOX", "25nm scrmbl", "75 nM scrmbl")]))
 
 
+def test_a_failed_control_is_never_counted_as_a_treatment():
+    """The tests planned stay the treatments, whether or not a control worked."""
+    welch = dict(statistics_method="welch", assumptions_confirmed=True)
+    result = calculate(rows(missing=[("CMV - DOX", "T")]), **welch)
+    assert {c["condition"] for c in result["statistics"]["comparisons"]} == {"25 nm p21", "75 nM p21", "CMV + DOX"}
+    assert next(g for g in result["statistics"]["groups"] if g["condition"] == "CMV - DOX")["is_baseline"] is True
+
+
+def without(records, sample, assay):
+    return [{**r, "ct": None, "status": "undetermined"} if (r["sample"], r["assay"]) == (sample, assay) else r for r in records]
+
+
+def test_one_failed_control_replicate_can_be_left_out_for_a_condition():
+    controls = {c: members(o) for c, o in OWN.items()} | {"25 nm p21": ["25nm scrmbl.1", "25nm scrmbl.2"]}
+    result = calculate(without(rows(), "25nm scrmbl.3", "T"), controls)
+    assert all(value is not None for value in fold(result, "25 nm p21"))
+    # The same replicate left out of the control's own average: that condition is still a control.
+    result = calculate(controls=controls | {"25nm scrmbl": ["25nm scrmbl.1", "25nm scrmbl.2"]})
+    assert "25nm scrmbl" not in {c["condition"] for c in result["statistics"]["comparisons"]}
+
+
+def test_a_control_used_in_part_is_said():
+    controls = {c: members(o) for c, o in OWN.items()} | {"25 nm p21": ["25nm scrmbl.1", "25nm scrmbl.2"]}
+    assert calculate(controls=controls)["comparison_warnings"] == ["25 nm p21 is compared with 2 of the 3 cultures of 25nm scrmbl."]
+    result = calculate(controls=controls | {"25nm scrmbl": ["25nm scrmbl.1", "25nm scrmbl.2"]})
+    assert sorted(result["comparison_warnings"]) == ["25 nm p21 is compared with 2 of the 3 cultures of 25nm scrmbl.", "Control 25nm scrmbl uses 2 of its 3 cultures."]
+    # Each group says what its 1× is, also a control that uses only some of its cultures.
+    assert {g["condition"]: g["baseline_samples"] for g in result["statistics"]["groups"]}["25nm scrmbl"] == ["25nm scrmbl.1", "25nm scrmbl.2"]
+
+
+def test_a_dose_at_the_end_of_a_label_is_not_repeated_and_the_choice_is_kept():
+    records = [{**r, "sample": r["sample"].replace("25 nm p21", "p21 25 nM + DOX 1 uM")} for r in rows()]
+    groups = {r["sample"]: r["sample"][:-2] for r in records}
+    groups = {s: f"{g} · 25 nM" if g.startswith("p21") else g for s, g in groups.items()}
+    controls = {{"25 nm p21": "p21 25 nM + DOX 1 uM · 25 nM"}.get(c, c): members(o) for c, o in OWN.items()}
+    metadata = {s: {"concentration_nm": 25} for s in groups if s.startswith("p21")}
+    result = calculate(records, controls, sample_groups=groups, sample_metadata=metadata)
+    assert set(result["sample_groups"].values()) == set(controls) == set(result["comparison_controls"])
+    # A label sent without its dose: the saved choice follows the label the result shows.
+    plain = {s: g.removesuffix(" · 25 nM") for s, g in groups.items()}
+    result = calculate(records, {c.removesuffix(" · 25 nM"): v for c, v in controls.items()}, sample_groups=plain, sample_metadata=metadata)
+    assert set(result["sample_groups"].values()) == set(result["comparison_controls"])
+
+
 # --- through the API: import, split, compare, confirm -------------------------------------------------
 
 def shared_name_csv():

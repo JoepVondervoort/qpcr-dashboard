@@ -180,3 +180,36 @@ def test_many_cultures_under_one_name_are_offered_but_not_assumed():
     many, few = plate(cultures=8, conditions=["A"], assays=("T",)), plate(cultures=2, conditions=["B"], assays=("U",))
     shifted = [{**r, "well": "H" + r["well"][1:] if r["well"][0] == "A" else "I" + r["well"][1:]} for r in few]
     assert {s["sample"]: s["clear"] for s in suggest_splits([*many, *shifted], control)} == {"A": False, "B": True}
+
+
+def square(seed_cts, conditions=("A", "B")):
+    """4 x 4 wells per condition: 2 x 2 squares, rows and columns of four all fit."""
+    return [record(well(r, i * 4 + c), condition, "T", seed_cts(condition, r, c), 0) for i, condition in enumerate(conditions) for r in range(4) for c in range(4)]
+
+
+def test_one_plate_is_read_with_one_arrangement():
+    """Choosing per condition by Ct would group wells of different cultures by chance."""
+    noisy = square(lambda condition, r, c: 20 + ((r // 2) * 2 + c // 2 if condition == "A" else r) * .5)
+    shapes = {tuple(s["shape"]) for s in suggest_splits(noisy, control)}
+    assert len(shapes) == 1
+
+
+def test_the_cts_decide_between_arrangements_only_when_they_are_clear():
+    assert {tuple(s["shape"]) for s in suggest_splits(square(lambda _, r, c: 20 + r), control)} == {(1, 4)}
+    assert {tuple(s["shape"]) for s in suggest_splits(square(lambda _, r, c: 20 + r * .02), control)} == {(2, 2)}
+
+
+def test_other_arrangements_that_fit_are_named_and_can_be_chosen():
+    records = square(lambda *_: 20.0)
+    split = suggest_splits(records, control)[0]
+    assert tuple(split["shape"]) == (2, 2) and [tuple(s) for s in split["other_shapes"]] == [(1, 4), (4, 1)]
+    rows = suggest_splits(records, control, samples=["A"], run_id="R", plate=None, shape=(1, 4))[0]
+    assert tuple(rows["shape"]) == (1, 4) and {rows["wells"][w] for w in ["A1", "A2", "A3", "A4"]} == {"A.1"}
+    # Twelve wells in two rows fit one way only.
+    assert suggest_splits(plate(), control)[0]["other_shapes"] == []
+
+
+def test_splits_saved_before_arrangements_were_listed_still_open():
+    records, metadata = apply_splits(plate(), {}, suggest_splits(plate(), control), control, NOW)
+    older = {**metadata, "replicate_splits": [{k: v for k, v in s.items() if k != "other_shapes"} for s in metadata["replicate_splits"]]}
+    assert active_splits(records, older)[0]["other_shapes"] == []

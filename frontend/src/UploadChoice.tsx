@@ -2,8 +2,8 @@ import type {UploadMode} from './uploads'
 
 const OPTIONS:{mode:UploadMode;title:string;detail:string}[]=[
  {mode:'experiments',title:'Separate experiments',detail:'One experiment per file, each named after its file. For unrelated exports, such as several days of runs.'},
- {mode:'runs',title:'One experiment, each plate its own run',detail:'Each plate is normalized to baseline samples on that plate.'},
- {mode:'combined',title:'One experiment, plates in one combined run',detail:'Plates share one baseline, for an experiment split over plates (for example day 0 on one plate, day 21 on another). Plates are compared directly, without inter-run calibration.'},
+ {mode:'runs',title:'One experiment, each plate its own run',detail:'Each plate is normalized to the control samples on that plate.'},
+ {mode:'combined',title:'One experiment, plates in one combined run',detail:'Plates share their controls, for an experiment split over plates (for example day 0 on one plate, day 21 on another). Plates are compared directly, without inter-run calibration.'},
 ]
 
 /** Several files are separate experiments or plates of one. The app cannot tell, so nothing is chosen in advance. */

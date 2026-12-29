@@ -1,23 +1,36 @@
+import {foldTickLabel} from './logScale'
+
 export type GeneOrder='assay'|'effect'
 type Rgb=[number,number,number]
-const SATURATION=3
+/** Doublings at which the fold colors saturate: 8× either way unless the data reach further, 256× at most. */
+const MIN_LIMIT=3,MAX_LIMIT=8
 const NEUTRAL:Rgb=[247,249,248],UP:Rgb=[22,112,118],DOWN:Rgb=[176,88,56]
 const CT_LIGHT:Rgb=[238,245,244],CT_DARK:Rgb=[16,78,88]
 const mix=(from:Rgb,to:Rgb,amount:number)=>`rgb(${from.map((c,i)=>Math.round(c+(to[i]-c)*amount)).join(',')})`
 
-/** Spanning header cells for consecutive columns that share a condition series and run. */
-export function groupColumns(columns:{series:string;run:string;groupLabel:string}[]):{label:string;span:number}[] {
+/**
+ * Spanning header cells for consecutive columns of one group: by default one condition series in one run.
+ * None when no group has a label, so a header never repeats the names below it.
+ */
+export function groupColumns(columns:{series:string;run:string;groupLabel:string;group?:string}[]):{label:string;span:number}[] {
+ if(!columns.some(column=>column.groupLabel))return []
  return columns.reduce<{key:string;label:string;span:number}[]>((groups,column)=>{
-  const key=JSON.stringify([column.series,column.run]),last=groups.at(-1)
+  const key=column.group??JSON.stringify([column.series,column.run]),last=groups.at(-1)
   return last?.key===key?[...groups.slice(0,-1),{...last,span:last.span+1}]:[...groups,{key,label:column.groupLabel,span:1}]
  },[]).map(({label,span})=>({label,span}))
 }
 
-/** Diverging teal (higher) / rust (lower) on log2 fold change from a near-white 1×, saturating at 8× either way. */
-export function foldColor(fold:number|null):string {
+/** The scale stretches to the largest change shown, in whole doublings, so 9× and 170× do not get one color. */
+export function foldLimit(folds:number[]):number {
+ const largest=Math.max(0,...folds.filter(fold=>fold>0).map(fold=>Math.abs(Math.log2(fold))))
+ return Math.min(MAX_LIMIT,Math.max(MIN_LIMIT,Math.ceil(largest-1e-9)))
+}
+
+/** Diverging teal (higher) / rust (lower) on log2 fold change from a near-white 1×, saturating at the limit. */
+export function foldColor(fold:number|null,limit=MIN_LIMIT):string {
  if(fold==null||!(fold>0))return 'var(--heat-empty)'
  const log=Math.log2(fold)
- return mix(NEUTRAL,log>=0?UP:DOWN,Math.min(1,Math.abs(log)/SATURATION))
+ return mix(NEUTRAL,log>=0?UP:DOWN,Math.min(1,Math.abs(log)/limit))
 }
 
 /** Whole-cycle Ct limits around the visible values, at least three cycles wide. */
@@ -49,14 +62,16 @@ export function textOn(color:string):string {
 /** Two significant figures: a heatmap is for comparison; exact values are in the tooltip. */
 export const foldLabel=(fold:number)=>`${Number(fold.toPrecision(2))}×`
 
-const fractions:Record<number,string>={[-3]:'⅛',[-2]:'¼',[-1]:'½'}
-export function legendTicks():{log2:number;label:string;color:string}[] {
- return Array.from({length:SATURATION*2+1},(_,i)=>i-SATURATION).map(log2=>({log2,label:`${fractions[log2]??2**log2}×`,color:foldColor(2**log2)}))
+/** Labelled doublings from the limit down to 1×, on both sides, with their place along the color bar in percent. */
+export function legendTicks(limit=MIN_LIMIT):{log2:number;label:string;color:string;position:number}[] {
+ const step=limit<=3?1:limit<=6?2:4
+ // A label closer to 1× than three quarters of a step would overlap it.
+ const up=Array.from({length:Math.ceil(limit/step)},(_,i)=>limit-i*step).filter(value=>value>=step*.75).reverse()
+ return [...up.map(log2=>-log2).reverse(),0,...up].map(log2=>({log2,label:foldTickLabel(log2),color:foldColor(2**log2,limit),position:(log2+limit)/(2*limit)*100}))
 }
 
-export function legendGradient():string {
- const ticks=legendTicks()
- return `linear-gradient(90deg,${ticks.map((tick,i)=>`${tick.color} ${(i/(ticks.length-1)*100).toFixed(1)}%`).join(',')})`
+export function legendGradient(limit=MIN_LIMIT):string {
+ return `linear-gradient(90deg,${legendTicks(limit).map(tick=>`${tick.color} ${tick.position.toFixed(1)}%`).join(',')})`
 }
 
 /** The most frequent biological n in a column (the larger on a tie), so only exceptions need a label. */

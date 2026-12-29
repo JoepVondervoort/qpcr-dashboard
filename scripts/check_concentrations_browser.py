@@ -143,7 +143,7 @@ def main():
                 every_gene = page.get_by_label('Calculate every non-reference gene', exact=True)
                 if every_gene.is_visible():
                     every_gene.uncheck()
-                    page.get_by_label('Target assay', exact=True).select_option('SCN1A')
+                    page.get_by_label('Target gene', exact=True).select_option('SCN1A')
                 expect(page.locator('.comparison-table tbody tr')).to_have_count(6)
                 expect(page.locator('.comparison-table tr[data-control]')).to_have_count(3)
                 expect(page.get_by_label('Statistical approach', exact=True)).not_to_be_visible()

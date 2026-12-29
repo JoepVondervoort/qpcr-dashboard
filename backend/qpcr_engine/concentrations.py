@@ -36,7 +36,7 @@ def concentration_label(value: float) -> str:
 
 
 def with_concentration(label: str, value: float | None) -> str:
-    if value is None or infer_concentration(label) == value:
+    if value is None or infer_concentration(label) == value or label.endswith(f" · {concentration_label(value)}"):
         return label
     # Explicit corrections to the concentration field also correct a dose in its display label.
     if len(list(_DOSE.finditer(label))) == 1:
@@ -56,8 +56,8 @@ def baseline_partitions(samples: list[str], baselines: list[str], metadata: dict
     groups = {value: [s for s in baselines if doses[s] == value] for value in sorted(set(doses.values()))}
     unmatched = [concentration_label(value) for value, controls in groups.items() if not controls]
     if unmatched:
-        raise ValueError("Select baseline controls at " + ", ".join(unmatched)
-                         + ". Samples are compared only with controls at the same concentration; different doses cannot share a pooled baseline.")
+        raise ValueError("Select controls at " + ", ".join(unmatched)
+                         + ". Samples are compared only with controls at the same concentration; different doses cannot share one pooled control.")
     return doses, groups
 
 

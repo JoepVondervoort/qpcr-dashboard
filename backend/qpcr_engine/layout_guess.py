@@ -165,7 +165,7 @@ def replicate_shape(wells: list[Well]) -> tuple[Shape, Shape, list[str]]:
     scores = {shape: _spread(wells, shape) for shape in SHAPES}
     fitting = [shape for shape in SHAPES if _fits(scores[shape], REPLICATE_SD)]
     if not fitting:
-        return (1, 1), (0, 0), ["Neighbouring wells do not agree like technical replicates, so each well is taken as its own sample."]
+        return (1, 1), (0, 0), ["Neighbouring wells do not agree like qPCR wells of one culture, so each well is taken as its own sample."]
     tightest = min(scores[shape][0] for shape in fitting)
     limit = min(REPLICATE_SD, max(tightest * GROWTH_FACTOR, tightest + GROWTH_MARGIN))
     close = [shape for shape in fitting if scores[shape][0] <= limit]

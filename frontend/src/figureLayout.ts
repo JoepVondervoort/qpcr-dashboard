@@ -23,6 +23,21 @@ export function seriesDodge(count: number, slot: number, bars: boolean): {offset
   return {offsets: Array.from({length: count}, (_, i) => (i - (count-1)/2) * step), barWidth}
 }
 
+/** Horizontal offsets that give every culture its own dot; many cultures move closer to stay inside the slot. */
+export function pointOffsets(count: number, slot: number, radius: number): number[] {
+  if (count < 2) return Array.from({length: count}, () => 0)
+  const step = Math.min(radius*2+3, slot/(count-1))
+  return Array.from({length: count}, (_, i) => (i - (count-1)/2) * step)
+}
+
+/** On a time axis drawn to scale, the most room that one time point and the dots of one series take. */
+export const MAX_TIME_SLOT = 96, TIME_DOT_SLOT = 18
+/** Room beside the first and last time point, so that the plot area never cuts off a series, a dot or its ring. */
+export function edgeRoom(count: number, bars: boolean, pointSize: number): number {
+  const {offsets, barWidth} = seriesDodge(count, MAX_TIME_SLOT, bars), ring = 5
+  return Math.ceil(Math.max(0, ...offsets) + (bars ? barWidth/2 + 2 : TIME_DOT_SLOT/2 + pointSize + ring))
+}
+
 /** Vertical positions for end-of-line labels: overlapping labels form clusters centred on their data. */
 export function spreadLabels(positions: number[], gap: number, top: number, bottom: number): number[] {
   const order = positions.map((_, i) => i).sort((a, b) => positions[a]-positions[b] || a-b)
@@ -76,4 +91,21 @@ export function flowLegend(widths: number[], available: number, gap: number): {i
     return [...placed, last && x+width > available ? {x: 0, row: last.row+1, end: width} : {x, row: last?.row ?? 0, end: x+width}]
   }, [])
   return {items: items.map(({x, row}) => ({x, row})), rows: items.length ? items[items.length-1].row+1 : 0}
+}
+
+/** Lines of at most this many characters: broken between words, and inside a word only when it is longer than a line. */
+export function wrapText(text: string, length: number): string[] {
+  const words = text.split(/\s+/).flatMap(word=>word.length<=length?[word]:Array.from({length:Math.ceil(word.length/length)},(_,i)=>word.slice(i*length,(i+1)*length)))
+  return words.reduce<string[]>((lines,word)=>{
+    const last = lines.at(-1)
+    if (!word) return lines
+    return last!==undefined&&(last+' '+word).length<=length ? [...lines.slice(0,-1),last+' '+word] : [...lines,word]
+  },[])
+}
+
+/** An axis title on one line when it fits; otherwise its unit, such as "(log₂ scale)", stays together on the last line. */
+export function titleLines(title: string, length: number): string[] {
+  if (title.length<=length) return [title]
+  const unit = / (\([^()]*\))$/.exec(title)
+  return unit ? [...wrapText(title.slice(0,unit.index),length),...wrapText(unit[1],length)] : wrapText(title,length)
 }

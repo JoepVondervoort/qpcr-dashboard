@@ -13,7 +13,7 @@ export function HistoryPanel({versions,runs,exportPath,latestCsv,onOpen}:{versio
     <td><time dateTime={group.created_at}>{new Date(group.created_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'})}</time></td>
     <td>{runLabel(runs,group.run_id)}</td>
     <td><details><summary>{group.entries.length===1?group.entries[0].result.target_assay:`${group.entries.length} genes`}</summary><ul className="history-genes">{group.entries.map(entry=><li key={entry.id}><button className="text-button" onClick={()=>onOpen(entry)}>{entry.result.target_assay}</button><a href={`${exportPath}/analyses/${entry.id}/export.json`} aria-label={`Download ${entry.result.target_assay} results and settings as JSON`}>JSON</a></li>)}</ul></details></td>
-    <td>References {group.references.join(', ')||'—'} · {group.baselineCount} baseline sample{group.baselineCount===1?'':'s'}</td>
+    <td>Reference genes {group.references.join(', ')||'—'} · {group.baselineCount} control culture{group.baselineCount===1?'':'s'}</td>
     <td>{group.method==='welch'?'Welch + Holm':group.method==='descriptive'?'Descriptive':group.method}</td>
    </tr>)}
   </tbody></table></div>}

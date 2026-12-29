@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import type {Run} from './types'
-import {ROW_LETTERS,plateDimensions,wellName} from './plateLayout'
+import {ROW_LETTERS,plateDimensions,plateSizeOf,wellName} from './plateLayout'
 import {plateNames} from './plates'
 import type {WellRow} from './plateCheck'
 
@@ -29,7 +29,7 @@ export function PlateCheckPlate({run,rows,fills,flagged}:{run:Run|undefined;rows
  const [plateName,setPlateName]=useState(''),[gene,setGene]=useState('all'),[colorBy,setColorBy]=useState<ColorBy>('group'),[selected,setSelected]=useState<string|null>(null),[showValues,setShowValues]=useState(false)
  const plate=plates.find(p=>p.name===plateName)??plates[0]
  const onPlate=rows.filter(r=>!plate||r.plate===plate.name)
- const {rows:height,cols:width}=plateDimensions(plate?plate.plate_size:run?.plate_size)
+ const {rows:height,cols:width}=plateDimensions(plateSizeOf(plate?plate.plate_size:run?.plate_size,onPlate.map(r=>r.well)))
  const wells=onPlate.reduce((found,row)=>found.set(row.well,[...(found.get(row.well)??[]),row]),new Map<string,WellRow[]>())
  const genes=[...new Set(onPlate.map(r=>r.assay))].sort(natural)
  const shown=(well:string)=>(wells.get(well)??[]).filter(r=>gene==='all'||r.assay===gene)

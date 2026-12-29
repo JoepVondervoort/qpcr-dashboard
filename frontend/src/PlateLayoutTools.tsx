@@ -74,11 +74,11 @@ function RenameTool({samples,pending,text,onText,onAssign}:{samples:PlateSample[
   onAssign(result.assignments,`Renamed ${plural(result.renamed,'sample')} in ${plural(wells,'well')}${result.unused?`; ${plural(result.unused,'name')} at the end of the list ${result.unused===1?'was':'were'} not needed`:''}. Check the plate, then save.`)
  }
  return <div className="layout-tool" role="tabpanel">
-  <p>Give the {plural(samples.length,'sample')} their names: paste one name per line, in the order listed below. End a name with .1, .2, .3 for the biological replicates of one condition, as in Ctrl.1.</p>
+  <p>Give the {plural(samples.length,'sample')} their names: paste one name per line, in the order listed below. End a name with .1, .2, .3 for the separate cultures of one condition, as in Ctrl.1.</p>
   <label>New names<textarea rows={6} value={text} onChange={e=>onText(e.target.value)} placeholder={'Ctrl.1\nCtrl.2\nCtrl.3\nLNP4_50.1\n…'}/></label>
   <ol className="rename-pairs" aria-label="Current and new names">{result.pairs.map(([current,next],index)=><li key={`${index}:${current}`}><span>{current}</span><span aria-hidden="true">→</span><span data-kept={next===null}>{next??'keeps its name'}</span></li>)}</ol>
   {pending.length>0&&<p className="layout-problem" role="alert">First answer the question about wells {pending.join(', ')} (in the notice above the results): whether they are controls or a sample decides which name goes where.</p>}
-  {result.pooled.length>0&&<p className="layout-problem" role="alert">{result.pooled.map(entry=>`“${entry.name}” is given to ${entry.count} samples`).join('; ')}, so their wells become one sample. Add .1, .2, .3 to keep biological replicates apart.</p>}
+  {result.pooled.length>0&&<p className="layout-problem" role="alert">{result.pooled.map(entry=>`“${entry.name}” is given to ${entry.count} samples`).join('; ')}, so their wells become one sample. Add .1, .2, .3 to keep separate cultures apart.</p>}
   <button disabled={!names.length||!samples.length||pending.length>0} onClick={rename}>Rename {plural(result.renamed,'sample')}</button>
  </div>
 }

@@ -4,7 +4,7 @@ import {FILE_ACCEPT,isAcceptedFile} from './plates'
 import {useDropTarget} from './fileDrop'
 import {addFiles,fileKey} from './uploads'
 
-/** Plates that arrive later join this experiment: as new runs, or into a run whose baseline they share. */
+/** Plates that arrive later join this experiment: as new runs, or into a run whose controls they share. */
 export function AddPlatesPanel({runs,onAdd}:{runs:Run[];onAdd:(files:File[],combineInto:string)=>Promise<void>}) {
  const [files,setFiles]=useState<File[]>([]),[target,setTarget]=useState(''),[busy,setBusy]=useState(false),[status,setStatus]=useState('')
  const details=useRef<HTMLDetailsElement>(null)
@@ -21,8 +21,8 @@ export function AddPlatesPanel({runs,onAdd}:{runs:Run[];onAdd:(files:File[],comb
   {files.length>0&&<ul className="add-plates-files" aria-label="Plate files to add">{files.map(file=><li key={fileKey(file)}><span>{file.name}</span>
    <button type="button" className="icon-button" aria-label={`Remove ${file.name}`} disabled={busy} onClick={()=>setFiles(current=>current.filter(kept=>fileKey(kept)!==fileKey(file)))}>×</button></li>)}</ul>}
   <label>Analyse with<select aria-label="Add plates to" value={target} disabled={busy} onChange={e=>setTarget(e.target.value)}>
-   <option value="">Separate run (own baseline)</option>
-   {runs.map(run=><option key={run.id} value={run.id}>Combined with {run.name} (shared baseline)</option>)}
+   <option value="">Separate run (own controls)</option>
+   {runs.map(run=><option key={run.id} value={run.id}>Combined with {run.name} (shared controls)</option>)}
   </select></label>
   {rejected.length>0&&<p className="analysis-error" role="alert">Not supported: {rejected.map(file=>file.name).join(', ')}. Remove {rejected.length===1?'it':'them'} to add the rest.</p>}
   {status&&<p className="analysis-error" role="alert">{status}</p>}

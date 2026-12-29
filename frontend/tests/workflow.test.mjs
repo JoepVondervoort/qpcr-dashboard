@@ -16,9 +16,9 @@ test('QC flags that share a cause are grouped by run, sample and kind',()=>{
  const water=groups[0]
  assert.deepEqual(water.assays,['A','B','C']);assert.equal(water.unresolved,2);assert.equal(water.status,'mixed')
  assert.equal(groups[1].run_id,'r2');assert.equal(groups[2].kind,'technical_spread')
- assert.equal(flagGroupTitle(water),'H2O · signal in 3 assays')
+ assert.equal(flagGroupTitle(water),'H2O · signal in 3 genes')
  assert.equal(flagGroupTitle(groups[1]),'H2O · signal in A')
- assert.equal(flagGroupTitle(groups[2]),'s1 · wide technical range in A')
+ assert.equal(flagGroupTitle(groups[2]),'s1 · wide spread between qPCR wells in A')
 })
 
 test('history groups one batch calculation into one row and keeps single analyses separate',()=>{
@@ -30,15 +30,24 @@ test('history groups one batch calculation into one row and keeps single analyse
  assert.equal(groups[1].entries.length,1)
 })
 
-test('one status model: the most urgent item becomes the headline',()=>{
- const calm=dashboardStatus({staleCount:0,resultCount:4,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]})
- assert.equal(calm.level,'ok');assert.equal(calm.items.length,0)
- const busy=dashboardStatus({staleCount:4,resultCount:4,qcFindings:7,designConfirmed:false,draftDirty:true,confounded:true,mixedRoles:[]})
- assert.equal(busy.level,'action');assert.match(busy.headline,/out of date/i);assert.equal(busy.leadId,'stale')
- assert.deepEqual(busy.items.map(item=>item.level),['review','review','info','info'])
- const partial=dashboardStatus({staleCount:1,resultCount:4,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]})
- assert.match(partial.headline,/1 of 4/)
- assert.match(dashboardStatus({staleCount:0,resultCount:0,qcFindings:3,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]}).headline,/3 QC findings to review/)
+test('everything to check is one list, most urgent first',()=>{
+ const base={staleCount:0,resultCount:4,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]}
+ const calm=dashboardStatus(base)
+ assert.equal(calm.level,'ok');assert.equal(calm.items.length,0);assert.match(calm.headline,/nothing to check/i)
+ const busy=dashboardStatus({...base,staleCount:4,qcFindings:7,designConfirmed:false,draftDirty:true,confounded:true})
+ assert.equal(busy.level,'action');assert.equal(busy.headline,'5 things to check');assert.equal(busy.items[0].id,'stale');assert.match(busy.items[0].text,/out of date/i)
+ assert.deepEqual(busy.items.map(item=>item.level),['action','review','review','info','info'])
+ assert.match(dashboardStatus({...base,staleCount:1}).items[0].text,/1 of 4/)
+ assert.equal(dashboardStatus({...base,qcFindings:3}).headline,'1 thing to check')
+ assert.match(dashboardStatus({...base,qcFindings:3}).items[0].text,/3 QC findings to review/)
+})
+
+test('assumed replicates are checked before QC, because they set n',()=>{
+ const status=dashboardStatus({staleCount:0,resultCount:2,qcFindings:1,designConfirmed:false,draftDirty:false,confounded:false,mixedRoles:[],replicates:'3 cultures × 4 qPCR wells per condition',numbered:true})
+ assert.deepEqual(status.items.map(item=>item.id),['replicates','numbered','qc','design'])
+ assert.match(status.items[0].text,/3 cultures × 4 qPCR wells/)
+ const shared=dashboardStatus({staleCount:0,resultCount:2,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[],sharedNames:2})
+ assert.match(shared.items[0].text,/2 sample names/)
 })
 
 test('statistics wording hides internal codes and repeated caveats',()=>{
@@ -46,6 +55,8 @@ test('statistics wording hides internal codes and repeated caveats',()=>{
  const warnings=['A day 0: fewer than three complete biological samples; normality cannot be assessed and inferential results are exploratory.','A day 21: fewer than three complete biological samples; normality cannot be assessed and inferential results are exploratory.','Technical wells are averaged within biological samples.']
  const condensed=condenseWarnings(warnings)
  assert.equal(condensed.length,2);assert.match(condensed[0],/^2 conditions \(A day 0, A day 21\) have fewer than three/)
+ // Results saved before and after the wording changed are both condensed.
+ assert.equal(condenseWarnings(warnings.map(warning=>warning.replace('biological samples','cultures')))[0],condensed[0])
  assert.deepEqual(condenseWarnings([warnings[0],warnings[2]]),[warnings[0],warnings[2]])
 })
 

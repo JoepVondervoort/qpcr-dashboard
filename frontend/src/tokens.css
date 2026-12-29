@@ -1,0 +1,23 @@
+/* The whole visual vocabulary of the workbench. Components use these names, never a color or size of their own. */
+:root {
+  --font-ui:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+
+  /* Text and surfaces */
+  --ink:#1b2b30; --ink-soft:#3a4d53; --muted:#56686e;
+  --paper:#f6f8f7; --surface:#fff; --subtle:#edf2f0; --rule:#dfe6e3; --rule-strong:#c3cfcb;
+  --rail:#12282d;
+  /* Meaning: accent acts, warn asks for a look, danger blocks or removes */
+  --accent:#176c70; --accent-soft:#e4f0ef;
+  --warn:#86560f; --warn-soft:#fbf4e4;
+  --danger:#a03a2f; --danger-soft:#fbeeec;
+
+  /* Six text sizes */
+  --text-xs:12px; --text-sm:13px; --text-md:14px; --text-lg:16px; --text-xl:20px; --text-2xl:26px;
+
+  --radius-s:4px; --radius:8px; --radius-l:12px; --control-h:34px;
+  --shadow:0 1px 2px #12282d0f; --shadow-pop:0 12px 40px #12282d26;
+
+  /* Data */
+  --heat-ink:#000; --heat-empty:#f0f2f1; --up:#136a6e; --down:#9a4a2c;
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2356686e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}

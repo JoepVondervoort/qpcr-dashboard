@@ -1,17 +1,20 @@
 """Browser regression for shared sample names and per-condition controls, using temporary storage.
 
 A synthetic plate like a real one: three doses of p21 with their own scrmbl, CMV with and without DOX, and one
-sample name on all 12 wells of a condition. Build the frontend first.
+sample name on all 12 wells of a condition. The numbers under "How was this calculated?" are compared with fold
+changes that this script works out from the uploaded file itself. Build the frontend first.
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import json
+import math
 import os
 from pathlib import Path
 import random
 import socket
+from statistics import mean
 import subprocess
 import sys
 import tempfile
@@ -40,6 +43,50 @@ def synthetic_plate(path: Path) -> None:
                         for c in range(2):
                             well = f'{chr(65 + g * 4 + (i // 4) * 2 + r)}{(i % 4) * 6 + culture * 2 + c + 1}'
                             sheet.writerow([well, condition, gene, round(level + numbers.gauss(0, .06), 2)])
+
+
+def fold_changes(path: Path, target: str) -> dict[str, float]:
+    """2^-ddCt per culture, straight from the wells of the file, without any workbench code."""
+    with path.open(newline='') as handle:
+        ct = {row['Well']: float(row['CT']) for row in csv.DictReader(handle)}
+    genes = list(BASE)
+
+    def level(gene: str, i: int, culture: int) -> float:
+        rows = [chr(65 + genes.index(gene) * 4 + (i // 4) * 2 + r) for r in range(2)]
+        return mean(ct[f'{row}{(i % 4) * 6 + culture * 2 + c}'] for row in rows for c in (1, 2))
+
+    delta = {(name, k): level(target, i, k) - mean(level(gene, i, k) for gene in ('gapdh', 'rpl32'))
+             for i, name in enumerate(CONDITIONS) for k in range(3)}
+    return {f'{name}.{k + 1}': 2 ** (mean(delta[CONTROL_OF[name], j] for j in range(3)) - delta[name, k]) for name in CONTROL_OF for k in range(3)}
+
+
+def check_chart(page, plate: Path, shot) -> None:
+    """The chart is on the first screen, shows every culture, and each dot explains itself."""
+    inspector = page.locator('.assay-inspector')
+    # A first calculation opens on its fold changes, not on the raw Ct that was shown before it.
+    expect(inspector.get_by_role('button', name='Expression', exact=True)).to_have_attribute('aria-pressed', 'true')
+    page.get_by_label('Inspect gene', exact=True).select_option('LUC')
+    page.evaluate('window.scrollTo(0,0)')
+    card = inspector.locator('.figure-card').bounding_box()
+    assert card['y'] + card['height'] <= page.viewport_size['height'], 'The chart must fit on the first screen.'
+    chart = page.get_by_role('img', name='LUC · normalized expression', exact=True)
+    expect(chart.locator('[data-culture]')).to_have_count(24)
+    expect(chart.locator('[data-axis-title]')).to_contain_text('Fold change vs own control')
+    notes = chart.locator('[data-condition-note]').all_text_contents()
+    assert len(notes) == 8 and all('n = 3' in note for note in notes), notes
+    assert sum(note.endswith('control') for note in notes) == 4, notes
+
+    expected = fold_changes(plate, 'LUC')
+    steps = page.locator('.calculation-steps')
+    for culture in ('25 nm p21.2', 'CMV + DOX.3'):
+        chart.locator(f'[data-culture="{culture}"]').click()
+        expect(chart.locator(f'[data-culture="{culture}"] [data-selected]')).to_have_count(1)
+        expect(steps.locator('li').filter(has_text='log₂ fold change')).to_contain_text(f'{expected[culture]:#.3g}×')
+        centre = 2 ** mean(math.log2(value) for name, value in expected.items() if name[:-2] == culture[:-2])
+        expect(steps.locator('li').last).to_contain_text(f'{centre:#.3g}×')
+        expect(page.locator('.figure-readout tr').filter(has=page.get_by_role('rowheader', name=culture[:-2], exact=True))).to_contain_text(f'{centre:.3g}×')
+    expect(page.locator('.calculation-note')).to_have_count(0)
+    shot('calculation')
 
 
 def start_server(scratch: Path) -> tuple[subprocess.Popen, str]:
@@ -81,7 +128,7 @@ def check(page, base: str, plate: Path, shots: Path | None) -> None:
     notice = page.locator('.replicate-splits')
     expect(notice).to_contain_text('3 cultures × 4 qPCR wells: is this right?')
     shot('split-notice')
-    notice.get_by_text('Change the replicates').click()
+    notice.get_by_text('Check or change the wells of each culture').click()
     notice.get_by_label('qPCR wells per culture for CMV - DOX').select_option('2')
     expect(notice).to_contain_text('6 cultures × 2 qPCR wells')
     notice.get_by_role('button', name='Undo the split').click()
@@ -105,18 +152,37 @@ def check(page, base: str, plate: Path, shots: Path | None) -> None:
     assert {c['condition']: sorted({s[:-2] for s in c['baseline_samples']}) for c in result['statistics']['comparisons']} == {k: [v] for k, v in CONTROL_OF.items()}
     assert all(c['n'] == 3 and c['control_n'] == 3 for c in result['statistics']['comparisons'])
     assert not result['comparison_warnings']
-    expect(page.locator('.heatmap, .overview-matrix').first).to_contain_text('CDKN1A')
+    expect(page.locator('.overview-heatmap')).to_contain_text('CDKN1A')
     assert 'out of date' not in page.locator('.main-panel').inner_text().lower()
     shot('overview')
+    check_chart(page, plate, shot)
 
-    # Confirming keeps the saved result up to date.
-    notice.get_by_role('button', name='This is correct').click()
+    # Above the results the open question is one line, and it can be answered there. Confirming keeps the result up to date.
+    banner = page.locator('.review-banner')
+    expect(banner).to_contain_text('3 cultures × 4 qPCR wells')
+    banner.get_by_role('button', name='Check', exact=True).click()
+    expect(banner.locator('[data-check="replicates"] .split-table tbody tr')).to_have_count(8)
+    shot('checks')
+    banner.get_by_role('button', name='This is correct', exact=True).click()
+    expect(banner).not_to_contain_text('3 cultures × 4 qPCR wells')
+    page.get_by_role('button', name='Plate & samples', exact=True).click()
+    expect(page.locator('.check-map .check-cell')).to_have_count(384)  # the file does not state its plate size
     expect(notice).to_contain_text('Replicates confirmed')
     assert page.request.get(path).json()['context_revision'] == result['context_revision']
     page.get_by_role('button', name='All genes', exact=True).click()
+    # Every gene panel opens its calculation from the keyboard, and closes it again.
+    explain = page.get_by_role('button', name='How was CDKN1A calculated?', exact=True)
+    explain.focus()
+    page.keyboard.press('Enter')
+    expect(page.locator('.calculation-card')).to_contain_text('Average the qPCR wells of this culture')
+    page.keyboard.press('Enter')
+    expect(page.locator('.calculation-card')).to_have_count(0)
     shot('all-genes')
     page.set_viewport_size({'width': 390, 'height': 844})
-    assert page.evaluate('document.body.scrollWidth') <= 391
+    for view in ('All genes', 'Overview', 'Plate & samples', 'Statistics', 'History'):
+        page.get_by_role('button', name=view, exact=True).click()
+        page.wait_for_timeout(200)
+        assert page.evaluate('document.documentElement.scrollWidth') <= 391, f'{view} is wider than a phone.'
 
 
 def main() -> None:
@@ -139,7 +205,7 @@ def main() -> None:
                 check(page, base, plate, args.screenshots)
                 assert not errors, json.dumps(errors)
                 browser.close()
-            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures.')
+            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures; every culture a dot; the calculation shown equals the file; 390 px wide.')
         finally:
             server.terminate()
             server.wait(timeout=15)

@@ -40,7 +40,7 @@ export type LayoutSuggestion = {run_id:string; plate:string|null; kind:'unnamed'
 export type AutoLayout = Pick<LayoutSuggestion,'run_id'|'plate'|'kind'|'wells'|'samples'|'shape'|'numbering'|'summary'|'doubts'|'late'> & {at:string}
 
 /** One name on the wells of several cultures, read as biological replicates from the plate position. */
-export type ReplicateSplit = {run_id:string; plate:string|null; sample:string; wells:Record<string,string>; cultures:number; wells_per_culture:number; wells_per_gene:number; shape:[number,number]; basis:string; edited?:boolean; confirmed?:boolean}
+export type ReplicateSplit = {run_id:string; plate:string|null; sample:string; wells:Record<string,string>; cultures:number; wells_per_culture:number; wells_per_gene:number; shape:[number,number]; /** Other arrangements of the same number of wells that also fit the plate. */ other_shapes?:[number,number][]; basis:string; edited?:boolean; confirmed?:boolean}
 
 export type Run = {
   id: string
@@ -109,6 +109,8 @@ export type AnalysisResult = {
   effective_baseline_samples?: string[]
   baseline_note?: string | null
   detection_notes?: DetectionNote[]
+  /** Sample -> "sheet!well": what each name stood for when this was calculated. */
+  sample_wells?: Record<string, string[]>
   sample_groups?: Record<string, string>
   excluded_samples?: string[]
   exclusion_reasons?: Record<string, string>

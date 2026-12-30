@@ -9,9 +9,19 @@ test('log2 axis ticks sit on powers of two and always include 1x when in range',
  const wide=log2AxisTicks(-3,8)
  assert.ok(wide.length<=9);assert.ok(wide.includes(0));assert.ok(wide.every(tick=>Number.isInteger(tick)))
  assert.deepEqual(log2AxisTicks(-2,2,2),[-2,0,2])
- const narrow=log2AxisTicks(Math.log2(1.2),Math.log2(1.8))
- assert.equal(narrow.length,2,'a range inside one doubling still gets labelled ends')
- assert.equal(foldTickLabel(narrow[0]),'1.2×');assert.equal(foldTickLabel(narrow[1]),'1.8×')
+ const narrow=log2AxisTicks(Math.log2(1.2),Math.log2(1.43))
+ assert.equal(narrow.length,2,'a range without a round fold change still gets labelled ends')
+ assert.equal(foldTickLabel(narrow[0]),'1.2×');assert.equal(foldTickLabel(narrow[1]),'1.4×')
+})
+
+test('a narrow axis also labels 0.75x and 1.5x, so a small change can be read off',()=>{
+ const labels=(low,high,step)=>log2AxisTicks(Math.log2(low),Math.log2(high),step).map(foldTickLabel)
+ assert.deepEqual(labels(.45,2.1),['0.5×','0.75×','1×','1.5×','2×'])
+ assert.deepEqual(labels(.48,1.5),['0.5×','0.75×','1×','1.5×'])
+ assert.deepEqual(labels(.9,4.2),['1×','1.5×','2×','3×','4×'])
+ assert.deepEqual(labels(.2,1.1),['0.25×','0.5×','0.75×','1×'],'0.375× is not a round number')
+ assert.deepEqual(labels(.2,9),['0.25×','0.5×','1×','2×','4×','8×'],'a wide axis keeps powers of two')
+ assert.deepEqual(labels(.45,2.1,1),['0.5×','1×','2×'],'a step the scientist sets is kept')
 })
 
 test('log2 tick density is counted in doublings, not fold-change units',()=>{
@@ -40,9 +50,9 @@ test('log2 domain hugs the data, always shows 1x and at least two powers of two'
  assert.deepEqual(log2Domain([0.5,0,-1,Number.NaN]),log2Domain([0.5]),'non-positive values cannot be placed on a log axis')
 })
 
-test('fold tick labels read as fold changes, with fractions below 1x',()=>{
+test('fold tick labels read as fold changes, in decimals like every other number in the app',()=>{
  assert.equal(foldTickLabel(0),'1×');assert.equal(foldTickLabel(3),'8×');assert.equal(foldTickLabel(8),'256×')
- assert.equal(foldTickLabel(-1),'½×');assert.equal(foldTickLabel(-2),'¼×');assert.equal(foldTickLabel(-3),'⅛×');assert.equal(foldTickLabel(-4),'1/16×')
+ assert.equal(foldTickLabel(-1),'0.5×');assert.equal(foldTickLabel(-2),'0.25×');assert.equal(foldTickLabel(-3),'0.125×');assert.equal(foldTickLabel(-4),'1/16×');assert.equal(foldTickLabel(Math.log2(.75)),'0.75×')
 })
 
 test('log summaries are geometric mean x/÷ SD; linear summaries clip at zero',()=>{

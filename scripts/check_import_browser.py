@@ -291,8 +291,7 @@ def main() -> None:
                 positions=[float(t.locator('line').get_attribute('x1')) for t in chart.locator('[data-axis-tick="x"]').all()]
                 gaps=[b-a for a,b in zip(positions,positions[1:])]
                 assert not gaps or max(gaps)-min(gaps)<1e-6
-                baseline_label=chart.locator('[data-baseline-label="true"]')
-                assert float(baseline_label.get_attribute('y'))>float(chart.locator('[data-baseline="1"]').get_attribute('y1'))
+                expect(chart.locator('[data-baseline="1"]')).to_have_count(1)
                 # Export physical size, readable fonts, actual plotted data and methods.
                 page.get_by_role('button',name=f'Settings for {target} expression',exact=True).click()
                 page.get_by_label('Plot time spacing',exact=True).select_option('proportional')
@@ -310,6 +309,15 @@ def main() -> None:
                 svg=ET.parse(download.value.path()).getroot();assert svg.attrib['width']=='85mm'
                 width=float(svg.attrib['viewBox'].split()[2]);fonts=[float(e.attrib['font-size']) for e in svg.iter() if 'font-size' in e.attrib]
                 assert min(fonts)*85/width*72/25.4>=8
+                # The figure alone by default; the notes under it are a choice.
+                assert not any('data-baseline-label' in e.attrib for e in svg.iter())
+                open_view_options()
+                page.get_by_role('checkbox',name='Notes under exported figures',exact=True).check()
+                page.get_by_role('button',name='Close view options',exact=True).click()
+                with page.expect_download() as download:page.get_by_role('button',name=f'Download {target} expression SVG',exact=True).click()
+                noted=ET.parse(download.value.path()).getroot()
+                baseline_label=next(e for e in noted.iter() if 'data-baseline-label' in e.attrib);baseline=next(e for e in noted.iter() if 'data-baseline' in e.attrib)
+                assert float(baseline_label.attrib['y'])>float(baseline.attrib['y1'])
                 with page.expect_download() as download:page.get_by_role('button',name=f'Download {target} expression plotted data',exact=True).click()
                 csv=Path(download.value.path()).read_text();assert 'fold_change' in csv and 'analysis_id' in csv
                 with page.expect_download() as download:page.get_by_role('button',name=f'Download {target} expression methods',exact=True).click()
@@ -527,7 +535,7 @@ def main() -> None:
                 settings.get_by_role('button',name='Style & colors',exact=True).click()
                 settings.get_by_label('Color assignment',exact=True).select_option('sample')
                 settings.locator('.color-editor-row input[type=color]').nth(1).fill('#993399')
-                settings.get_by_role('checkbox',name='Filled culture dots',exact=True).check()
+                settings.get_by_role('checkbox',name='Filled culture dots',exact=True).uncheck()
                 settings.get_by_label('Point size',exact=True).focus();page.keyboard.press('ArrowRight')
                 settings.locator('.individual-colors summary').filter(has_text='Individual mean-bar colors').click()
                 settings.locator('.individual-colors input[type=color]').first.fill('#e39f29')

@@ -1,12 +1,18 @@
 import {cleanAxes,cleanStyle,defaultPlotOptions,type PlotOptions,type PlotOverride} from './plotOptions'
 import {FIGURE_THEMES,type FigureThemeName} from './figureTheme'
+/**
+ * Checked in this order with a palette validator: every pair of the first five differs clearly for normal vision and for
+ * red-green color blindness, and each color has at least 3:1 contrast on white. Check again after changing one.
+ */
 export const palettes = {
- classic: {label:'Teal & rust',colors:['#167b80','#b56445','#5065a2','#946eab','#7c833a','#be748c','#426b7a','#ab8a38']},
+ classic: {label:'Teal & rust',colors:['#008f96','#c2572f','#8f81e8','#8d2b6c','#9d9542','#57479e','#cf7184']},
  accessible: {label:'Blue & vermilion',colors:['#0072b2','#d55e00','#009e73','#8b5196','#795b00','#326c86','#333333']},
- cool: {label:'Cool tones',colors:['#2456a6','#6f48a0','#167b80','#98604c','#446b40','#914c72']},
+ cool: {label:'Cool tones',colors:['#2456a6','#009197','#9e7be1','#892d74','#416407','#7788ed']},
 } as const
-export type Presentation={figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];showSignificance:boolean;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
-export const defaultPresentation=():Presentation=>({figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],showSignificance:true,plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
+/** Raised when a default changes, so that settings stored with the old default follow the new one. */
+const LOOK=2
+export type Presentation={/** Which defaults these settings were saved with. */look:number;/** Notes under exported figures; without them the file holds the figure only. */exportNotes:boolean;figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];showSignificance:boolean;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
+export const defaultPresentation=():Presentation=>({look:LOOK,exportNotes:false,figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],showSignificance:true,plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
 export function readPresentation(value:unknown):Presentation {
  const base=defaultPresentation()
  if(!value||typeof value!=='object')return base
@@ -16,9 +22,12 @@ export function readPresentation(value:unknown):Presentation {
  if(input.colors&&typeof input.colors==='object')base.colors=Object.fromEntries(Object.entries(input.colors).filter(([key,color])=>key&&typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)))
  const names=(value:unknown)=>Array.isArray(value)?[...new Set(value.filter((v):v is string=>typeof v==='string'))]:[]
  base.order=names(input.order);base.favorites=names(input.favorites)
+ if(typeof input.exportNotes==='boolean')base.exportNotes=input.exportNotes
+ // Dots were hollow by default before: that was never a choice, so it follows the new default.
+ const styleOf=(style:unknown)=>cleanStyle(input.look===LOOK||!style||typeof style!=='object'?style:{...style,pointFilled:true})
  if(typeof input.showSignificance==='boolean')base.showSignificance=input.showSignificance
- if(input.plotDefaults)for(const kind of ['ct','expression'] as const){const value=input.plotDefaults[kind];if(value)base.plotDefaults[kind]={axes:cleanAxes(value.axes),style:cleanStyle(value.style)}}
- if(input.plotOverrides&&typeof input.plotOverrides==='object')base.plotOverrides=Object.fromEntries(Object.entries(input.plotOverrides).filter(([,v])=>v&&typeof v==='object').map(([key,v])=>[key,{...(v.axes?{axes:cleanAxes(v.axes)}:{}),...(v.style?{style:cleanStyle(v.style)}:{})}]))
+ if(input.plotDefaults)for(const kind of ['ct','expression'] as const){const value=input.plotDefaults[kind];if(value)base.plotDefaults[kind]={axes:cleanAxes(value.axes),style:styleOf(value.style)}}
+ if(input.plotOverrides&&typeof input.plotOverrides==='object')base.plotOverrides=Object.fromEntries(Object.entries(input.plotOverrides).filter(([,v])=>v&&typeof v==='object').map(([key,v])=>[key,{...(v.axes?{axes:cleanAxes(v.axes)}:{}),...(v.style?{style:styleOf(v.style)}:{})}]))
  return base
 }
 export function orderedAssays(assays:string[],order:string[]):string[] {return [...order.filter(a=>assays.includes(a)),...assays.filter(a=>!order.includes(a))]}

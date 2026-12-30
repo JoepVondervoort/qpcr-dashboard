@@ -1,6 +1,7 @@
 import {mean,type Observation} from './plotData'
 import {pointOffsets} from './figureLayout'
-import type {StyleOptions} from './plotOptions'
+import {beeswarm} from './beeswarm'
+import {showsSpread,type StyleOptions} from './plotOptions'
 
 export type SampleRef={run:string;sample:string}
 export type MarkSummary={members:Observation[];mean:number|null;sd:number|null;upper:number|null;lower:number|null;n:number}
@@ -9,18 +10,22 @@ export type MarkPaint={bar:string;outline:string;line:string}
 type Props={summary:MarkSummary;kind:'ct'|'expression';bars:boolean;technical:boolean;x:number;y:(value:number)=>number;barWidth:number;
  /** Horizontal room for the cultures of this condition. */
  slot:number
+ /** Room for a swarm when there are too many cultures to stand in a row; null on a time axis. */
+ swarmRoom:number|null
  paint:MarkPaint;pointPaint:(point:Observation)=>string;style:StyleOptions;barKey:string;meanTitle:string;ink:string;selected?:SampleRef|null;onSelect?:(run:string,sample:string)=>void}
 
 /** Size of a culture's dot, as a share of the point size in the settings. */
 const CULTURE_RADIUS=.95
+/** More cultures than this in one condition form a swarm, instead of a row that would overlap. */
+const MAX_IN_ROW=8
 const byName=(a:Observation,b:Observation)=>a.sample.localeCompare(b.sample,undefined,{numeric:true})
 const isSelected=(selected:SampleRef|null|undefined,member:Observation)=>selected?.run===member.run&&selected.sample===member.sample
 
-function MeanAndSpread({summary:{mean:center,sd,upper,lower},bars,x,y,slot,paint,style,meanTitle}:Props) {
+function MeanAndSpread({summary:{mean:center,sd,upper,lower,n},bars,x,y,slot,paint,style,meanTitle}:Props) {
  if(center==null)return null
  const width=Math.max(1,style.outlineWidth),half=Math.max(8,slot/2+5)
  return <>
-  {sd!=null&&upper!=null&&lower!=null&&<g stroke={paint.line} strokeWidth={width} strokeLinecap="round"><line x1={x} x2={x} y1={y(upper)} y2={y(lower)}/><line x1={x-5} x2={x+5} y1={y(upper)} y2={y(upper)}/><line x1={x-5} x2={x+5} y1={y(lower)} y2={y(lower)}/></g>}
+  {showsSpread(n,style.errorBars)&&sd!=null&&upper!=null&&lower!=null&&<g data-whisker="true" stroke={paint.line} strokeWidth={width} strokeLinecap="round"><line x1={x} x2={x} y1={y(upper)} y2={y(lower)}/><line x1={x-5} x2={x+5} y1={y(upper)} y2={y(upper)}/><line x1={x-5} x2={x+5} y1={y(lower)} y2={y(lower)}/></g>}
   {!bars&&<line data-mean-line="true" x1={x-half} x2={x+half} y1={y(center)} y2={y(center)} stroke={paint.line} strokeWidth={width+.8} strokeLinecap="round"><title>{meanTitle}</title></line>}
  </>
 }
@@ -45,7 +50,7 @@ function Culture({member,x,y,style,color,kind,ink,selected,onSelect}:Pick<Props,
   {isSelected(selected,member)&&<circle data-selected="true" cx={x} cy={cy} r={radius+3.5} fill="none" stroke={ink} strokeWidth="1.4"/>}
   {/* An opaque base, so whiskers and lines never show through a dot. */}
   <circle cx={x} cy={cy} r={radius} fill="#fff"/>
-  <circle cx={x} cy={cy} data-sample={member.sample} r={radius} fill={color} fillOpacity={style.pointFilled?.95:.5} stroke={color} strokeWidth={style.pointFilled?.8:1.2}><title>{member.sample} · {member.categoryLabel} · {kind==='ct'?'mean Ct of this culture':'fold change'} {value.toFixed(3)} · {member.source}{onSelect?'\nClick to see how this was calculated.':''}</title></circle>
+  <circle cx={x} cy={cy} data-sample={member.sample} r={radius} fill={style.pointFilled?color:'#fff'} stroke={style.pointFilled?'#fff':color} strokeWidth={style.pointFilled?1:1.6}><title>{member.sample} · {member.categoryLabel} · {kind==='ct'?'mean Ct of this culture':'fold change'} {value.toFixed(3)} · {member.source}{onSelect?'\nClick to see how this was calculated.':''}</title></circle>
  </g>
 }
 
@@ -53,16 +58,20 @@ function Culture({member,x,y,style,color,kind,ink,selected,onSelect}:Pick<Props,
 export function ConditionMarks(props:Props) {
  const {summary,kind,bars,technical,x,y,barWidth,slot,paint,pointPaint,style,onSelect}=props
  const members=[...summary.members].sort(byName),radius=style.pointSize*CULTURE_RADIUS
- const offsets=pointOffsets(members.length,slot,kind==='ct'?radius+3:radius)
- const room=members.length>1?(offsets[1]-offsets[0])*.75:Math.min(slot,18)
+ const swarm=!technical&&props.swarmRoom!=null&&members.length>MAX_IN_ROW
+ const offsets=swarm?beeswarm(members.map(member=>y(mean(member.values)??0)),radius,props.swarmRoom!):pointOffsets(members.length,slot,kind==='ct'?radius+3:radius)
+ const spread=!technical&&<MeanAndSpread {...props} slot={swarm?Math.min(props.swarmRoom!,72):slot}/>
+ const room=swarm?radius*2:members.length>1?(offsets[1]-offsets[0])*.75:technical?slot:Math.min(slot,18)
  const first=members[0]
  return <g>
   {kind==='expression'&&bars&&summary.mean!=null&&<rect data-mean={summary.mean} data-baseline-y={y(1)} x={x-barWidth/2} y={Math.min(y(1),y(summary.mean))} width={barWidth} height={Math.abs(y(1)-y(summary.mean))} data-bar-key={props.barKey} fill={paint.bar} fillOpacity={style.barOpacity} stroke={paint.outline} strokeWidth={style.outlineWidth} style={onSelect?{cursor:'pointer'}:undefined} onClick={onSelect&&first?()=>onSelect(first.run,first.sample):undefined}><title>{props.meanTitle}</title></rect>}
-  {!technical&&<MeanAndSpread {...props}/>}
+  {!swarm&&spread}
   {members.map((member,i)=><g key={`${member.run}:${member.sample}`}>
    {kind==='ct'&&<Wells member={member} x={x+offsets[i]} y={y} room={room} style={style} color={pointPaint(member)}/>}
    <LeftOutWells member={member} x={x+offsets[i]} y={y} room={room}/>
    {!technical&&<Culture member={member} x={x+offsets[i]} y={y} style={style} color={pointPaint(member)} kind={kind} ink={props.ink} selected={props.selected} onSelect={onSelect}/>}
   </g>)}
+  {/* In a swarm the line would disappear behind the dots; a culture outside the middle still shows. */}
+  {swarm&&spread}
  </g>
 }

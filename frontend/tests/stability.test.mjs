@@ -2,12 +2,29 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadTs} from './loadTs.mjs'
 
-const {sampleCts,genormM,genormRanking,pairwiseVariation,stabilityAnalysis,stabilitySummary,defaultStabilityGenes,stabilityCsv}=await loadTs('stability')
+const {sampleCts,genormM,genormRanking,pairwiseVariation,stabilityAnalysis,stabilitySummary,defaultStabilityGenes,stabilityCsv,wellCts,spreadNote}=await loadTs('stability')
 
 const close=(actual,expected,digits=4)=>assert.ok(Math.abs(actual-expected)<10**-digits,`${actual} ≠ ${expected}`)
 const rows=(genes)=>genes.A.map((_,i)=>Object.fromEntries(Object.entries(genes).map(([gene,values])=>[gene,values[i]])))
 // B moves with A (constant ratio), C stays flat: A and B are the stable pair.
 const HAND={A:[20,21,22,23],B:[21,22,23,24],C:[20,20,20,20]}
+
+test('without sample names every well still counts for the spread of its gene, and nothing is ranked',()=>{
+ const wells=[['A1','GAPDH',20],['A2','GAPDH',22],['B1','RPL32',18]].map(([well,assay,ct])=>({run_id:'r',well,assay,ct,sample:'Unassigned sample',status:'detected'}))
+ const spread=wellCts(wells,()=>true)
+ assert.deepEqual(spread.map(item=>[item.sample,item.ct]),[['A1',{GAPDH:20}],['A2',{GAPDH:22}],['B1',{RPL32:18}]])
+ const result=stabilityAnalysis(spread,['GAPDH','RPL32'])
+ assert.equal(result.genes.find(gene=>gene.assay==='GAPDH').n,2);assert.ok(result.genes.every(gene=>gene.m==null))
+ assert.deepEqual(wellCts(wells,()=>false),[])
+})
+
+test('the least spread in raw Ct is not the same as the most stable: the summary says so when they differ',()=>{
+ // Input moves A and B together by two cycles; C stays flat and therefore moves against them.
+ const samples=[0,1,2,3,4,5].map(i=>({key:`${i}`,run:'r',sample:`${i}`,group:'g',wells:{},ct:{A:20+i*.8,B:22+i*.8+(i%2)*.05,C:25+(i%2)*.1}}))
+ const note=spreadNote(stabilityAnalysis(samples,['A','B','C']))
+ assert.match(note,/^C has the smallest SD of raw Ct, but/);assert.match(note,/amount of RNA/)
+ assert.equal(spreadNote(stabilityAnalysis(samples,['A','B'])),null)
+})
 
 test('geNorm M averages the spread of pairwise Ct differences',()=>{
  const m=genormM(rows(HAND),['A','B','C'])

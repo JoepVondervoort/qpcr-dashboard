@@ -718,7 +718,7 @@ function App() {
           {RESULT_TABS.map(([tab,label]) => <button key={tab} aria-pressed={activeTab === tab} onClick={() => setActiveTab(tab)}>{label}</button>)}
         </nav>}
         {loaded&&!inSetup&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
-        {loaded&&!inSetup&&<NumberSamplesStep suggestions={layoutSuggestions} problem={selectedExperiment?.numbering_problem??null} busy={numberingBusy} onNumber={()=>void changeNumbering(false)} onLayout={()=>setActiveTab('layout')}/>}
+        {loaded&&!inSetup&&<NumberSamplesStep previewed={stability&&onResults} suggestions={layoutSuggestions} problem={selectedExperiment?.numbering_problem??null} busy={numberingBusy} onNumber={()=>void changeNumbering(false)} onLayout={()=>setActiveTab('layout')}/>}
         {loaded&&!inSetup&&!onResults&&<NumberedSamplesNotice layouts={plateChecks.layouts} busy={numberingBusy} onRename={plateChecks.onLayout} onUndo={plateChecks.onUndoNumbering} onAnswer={answerLate}/>}
         {loaded&&(!inSetup&&!onResults||activeTab==='samples')&&<ReplicateSplits {...plateChecks}/>}
         {loaded&&!inSetup&&layoutNeeded&&!layoutSuggestions.length&&!splitSuggestions.length&&<section className="next-step"><div><p className="eyebrow">Next step</p><h3>Name the samples on the plate</h3><p>The instrument export does not say which sample is in which well: {layoutChecks.find(check=>check.blocking)?.message??layoutChecks[0]?.message} Fill the wells from a list, paste your plate layout from Excel, or name selected wells.</p></div><button onClick={()=>setActiveTab('layout')}>Set up plate layout</button></section>}

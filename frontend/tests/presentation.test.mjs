@@ -60,3 +60,20 @@ test('invalid stored options are sanitized and invalid editor axes are rejected'
  assert.equal(colorGroup({run:'one',sample:'A',seriesLabel:'condition',data:[{confluency:'100%'}]},'confluency').key,'100%')
  assert.notEqual(colorGroup({run:'one',sample:'A'},'sample').key,colorGroup({run:'two',sample:'A'},'sample').key)
 })
+
+test('settings saved before the filled dots keep every choice, but not the old hollow default',()=>{
+ const old={palette:'cool',plotDefaults:{ct:{style:{pointFilled:false,pointSize:6}},expression:{style:{pointFilled:false}}},plotOverrides:{x:{style:{pointFilled:false,lineWidth:3}}}}
+ const read=readPresentation(old)
+ assert.equal(read.plotDefaults.ct.style.pointFilled,true);assert.equal(read.plotDefaults.ct.style.pointSize,6);assert.equal(read.plotOverrides.x.style.pointFilled,true);assert.equal(read.plotOverrides.x.style.lineWidth,3)
+ const chosen=structuredClone(read);chosen.plotDefaults.ct.style.pointFilled=false
+ assert.equal(readPresentation(JSON.parse(JSON.stringify(chosen))).plotDefaults.ct.style.pointFilled,false,'a hollow dot chosen now is kept')
+ assert.equal(read.exportNotes,false);assert.equal(readPresentation({exportNotes:true}).exportNotes,true)
+})
+
+test('error bars are automatic unless chosen otherwise',async()=>{
+ const {cleanStyle,automaticYRange}=await load('plotOptions')
+ assert.equal(cleanStyle({}).errorBars,'auto');assert.equal(cleanStyle({errorBars:'always'}).errorBars,'always');assert.equal(cleanStyle({errorBars:'x'}).errorBars,'auto')
+ const two=[1,4].map((value,i)=>({sample:`s${i}`,run:'r',series:'s',category:'c',values:[value]}))
+ const wide=automaticYRange(two,'expression','log2',[],'always'),tight=automaticYRange(two,'expression','log2',[],'auto')
+ assert.ok(wide[1]>tight[1]&&wide[0]<tight[0],'an axis makes no room for error bars that are not drawn')
+})

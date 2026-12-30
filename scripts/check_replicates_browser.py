@@ -13,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import socket
 from statistics import mean
 import subprocess
@@ -72,10 +73,12 @@ def check_chart(page, plate: Path, shot) -> None:
     assert card['y'] + card['height'] <= page.viewport_size['height'], 'The chart must fit on the first screen.'
     chart = page.get_by_role('img', name='LUC · normalized expression', exact=True)
     expect(chart.locator('[data-culture]')).to_have_count(24)
-    expect(chart.locator('[data-axis-title]')).to_contain_text('Fold change vs own control')
-    notes = chart.locator('[data-condition-note]').all_text_contents()
-    assert len(notes) == 8 and all('n = 3' in note for note in notes), notes
-    assert sum(note.endswith('control') for note in notes) == 4, notes
+    expect(chart.locator('[data-axis-title]')).to_contain_text('Fold change vs')
+    assert chart.locator('[data-condition-n]').all_text_contents() == ['3'] * 8
+    # A treatment stands beside its control, under the dose or the construct that they share.
+    assert chart.locator('[data-bracket]').count() == 4, chart.locator('[data-bracket]').all_text_contents()
+    # Three cultures are enough for an SD; the scientist can still hide it.
+    expect(chart.locator('[data-whisker]')).to_have_count(8)
 
     expected = fold_changes(plate, 'LUC')
     steps = page.locator('.calculation-steps')
@@ -85,9 +88,50 @@ def check_chart(page, plate: Path, shot) -> None:
         expect(steps.locator('li').filter(has_text='log₂ fold change')).to_contain_text(f'{expected[culture]:#.3g}×')
         centre = 2 ** mean(math.log2(value) for name, value in expected.items() if name[:-2] == culture[:-2])
         expect(steps.locator('li').last).to_contain_text(f'{centre:#.3g}×')
-        expect(page.locator('.figure-readout tr').filter(has=page.get_by_role('rowheader', name=culture[:-2], exact=True))).to_contain_text(f'{centre:.3g}×')
+        expect(page.locator('.figure-readout tr').filter(has=page.locator(f'th[title="{culture[:-2]}"]'))).to_contain_text(f'{centre:.3g}×')
     expect(page.locator('.calculation-note')).to_have_count(0)
     shot('calculation')
+
+
+def svg_width(page, button) -> str:
+    with page.expect_download() as waiting:
+        button.click()
+    markup = Path(waiting.value.path()).read_text()
+    assert 'Exported view' not in markup and 'n = 3 per time point' not in markup
+    return markup.split('width="', 1)[1].split('"', 1)[0]
+
+
+def check_publication(page, shot) -> None:
+    """Error bars are a choice, the legend can be copied, and a journal style exports at that journal's width."""
+    card = page.locator('.assay-inspector .figure-card')
+    card.get_by_role('button', name='Settings for LUC expression', exact=True).click()
+    page.get_by_role('button', name='Style & colors', exact=True).click()
+    page.get_by_label('Error bars', exact=True).select_option('never')
+    expect(card.locator('svg').first.locator('[data-whisker]')).to_have_count(0)
+    page.get_by_role('button', name='Cancel preview', exact=True).click()
+    expect(card.locator('svg').first.locator('[data-whisker]')).to_have_count(8)
+
+    card.locator('.figure-export-menu > summary').click()
+    card.get_by_role('button', name=re.compile('^Copy legend text')).click()
+    legend = page.evaluate('navigator.clipboard.readText()')
+    assert legend.startswith('LUC') and 'cultures' in legend and 'gapdh' in legend, legend
+    page.keyboard.press('Escape')
+
+    options = page.locator('summary').filter(has_text='View options')
+    close = page.get_by_role('button', name='Close view options', exact=True)
+    options.click()
+    page.get_by_label('Figure style', exact=True).select_option('science')
+    page.get_by_label('Publication width', exact=True).select_option('single')
+    expect(page.locator('.figure-options')).to_contain_text('check the author guide')
+    shot('figure-options')
+    close.click()
+    download = card.get_by_role('button', name='Download LUC expression SVG', exact=True)
+    if not download.is_visible():
+        card.locator('.figure-export-menu > summary').click()
+    assert svg_width(page, download) == '57mm'
+    options.click()
+    page.get_by_label('Figure style', exact=True).select_option('screen')
+    close.click()
 
 
 def check_excel(page, plate: Path, scratch: Path) -> None:
@@ -179,6 +223,7 @@ def check(page, base: str, plate: Path, scratch: Path, shots: Path | None) -> No
     assert 'out of date' not in page.locator('.main-panel').inner_text().lower()
     shot('overview')
     check_chart(page, plate, shot)
+    check_publication(page, shot)
 
     # Above the results the open question is one line, and it can be answered there. Confirming keeps the result up to date.
     banner = page.locator('.review-banner')
@@ -227,13 +272,14 @@ def main() -> None:
             with sync_playwright() as playwright:
                 chromium = os.environ.get('QPCR_TEST_CHROMIUM')
                 browser = playwright.chromium.launch(headless=True, **({'executable_path': chromium} if chromium else {}))
-                page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+                context = browser.new_context(viewport={'width': 1440, 'height': 1000}, permissions=['clipboard-read', 'clipboard-write'])
+                page = context.new_page()
                 errors: list[str] = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 check(page, base, plate, scratch, args.screenshots)
                 assert not errors, json.dumps(errors)
                 browser.close()
-            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures; every culture a dot; the calculation shown and the Excel download equal the file; 390 px wide.')
+            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; n = 3 cultures; every culture a dot; optional error bars, a legend to copy and a journal width; the calculation shown and the Excel download equal the file; 390 px wide.')
         finally:
             server.terminate()
             server.wait(timeout=15)

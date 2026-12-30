@@ -1,14 +1,17 @@
-import {useRef,useState,type ReactNode} from 'react'
+import {useState,type ReactNode,type Ref} from 'react'
 import './stability.css'
 import type {RawRecord} from './types'
 import {figureTheme} from './figureTheme'
 import {palettes,seriesColor,type Presentation} from './presentation'
 import {useElementWidth} from './useElementWidth'
-import {fileStem,saveFile,svgMarkup} from './download'
-import {BarFigure,CtSpreadFigure} from './StabilityFigures'
-import {GENORM_HETEROGENEOUS,GENORM_HOMOGENEOUS,PAIRWISE_CUTOFF,SD_CUTOFF,sampleCts,stabilityAnalysis,stabilityCsv,stabilitySummary,type GeneStability} from './stability'
+import {fileStem,saveFile} from './download'
+import {BarFigure} from './StabilityFigures'
+import {CtSpreadFigure} from './CtSpreadFigure'
+import {StabilityExport} from './StabilityExport'
+import {stabilityLegends} from './stabilityLegend'
+import {GENORM_HETEROGENEOUS,GENORM_HOMOGENEOUS,PAIRWISE_CUTOFF,SD_CUTOFF,sampleCts,spreadNote,stabilityAnalysis,stabilityCsv,stabilitySummary,wellCts,type GeneStability} from './stability'
 
-type Props={title:string;records:RawRecord[];measured:string[];genes:string[];included:(record:RawRecord)=>boolean;groupOf:(record:RawRecord)=>string
+type Props={title:string;records:RawRecord[];measured:string[];genes:string[];/** The sample numbers in records are read from the plate and not saved yet. */reading:boolean;/** Genes measured only in wells without a sample name. */unnamed:string[];onLayout:()=>void;included:(record:RawRecord)=>boolean;groupOf:(record:RawRecord)=>string
  presentation:Presentation;onGenes:(genes:string[])=>Promise<void>;renderCt:(assay:string)=>ReactNode}
 
 const UNASSIGNED=['Unassigned sample','Unassigned assay']
@@ -21,11 +24,27 @@ function GeneNotes({gene}:{gene:GeneStability}) {
  return notes.length?<span className="stability-note">{notes.join(' · ')}</span>:null
 }
 
+type ViewProps=Pick<Props,'title'|'records'|'included'|'presentation'|'onLayout'|'renderCt'>&{genes:string[]}
+/** The export names no samples and the plate shows no clear pattern: the spread per gene, but no ranking, because geNorm works within a sample. */
+function UnnamedWells({title,records,included,presentation,genes,onLayout,renderCt}:ViewProps) {
+ const [frameRef,frameWidth]=useElementWidth<HTMLDivElement>()
+ const theme=figureTheme(presentation.figureTheme),wells=wellCts(records.filter(record=>genes.includes(record.assay)),included),shown=genes.filter(gene=>wells.some(well=>well.ct[gene]!=null))
+ const legend=stabilityLegends(stabilityAnalysis(wells,shown),{wells:true,reading:''}).spread
+ const draw=(width:number,ref?:Ref<SVGSVGElement>)=><CtSpreadFigure samples={wells} genes={shown} groups={[]} colorOf={()=>null} color={palettes[presentation.palette].colors[0]} theme={theme} width={width} wells svgRef={ref}/>
+ return <><div className="stability-summary" role="note"><p>The wells have no sample names yet, so you can see how much each gene varies, but not which genes are the most stable. The ranking compares the genes within each sample, so the workbench must know which wells hold the same sample.</p>
+   <p><button type="button" className="text-button" onClick={onLayout}>Name the samples under Plate layout</button> to add the ranking and the number of reference genes you need.</p></div>
+  {shown.length>0&&<figure className="stability-card" ref={frameRef}>
+   <figcaption><strong>Ct of each gene, every well</strong><span>Line: median; band: middle half of the wells. The SD also contains the variation between wells of one sample.</span></figcaption>
+   {draw((frameWidth??720)-2)}<StabilityExport name={`${fileStem(title)}-ct-spread`} label="Ct per gene" legend={legend} theme={theme} draw={draw}/>
+  </figure>}
+  <h4 className="stability-subheading">Ct per gene</h4>
+  <div className="figure-grid stability-ct-grid">{genes.map(gene=><div key={gene}>{renderCt(gene)}</div>)}</div></>
+}
+
 /** A reference-gene stability experiment: raw Ct per gene and condition, a geNorm ranking and how many genes to use. */
-export function StabilityView({title,records,measured,genes,included,groupOf,presentation,onGenes,renderCt}:Props) {
+export function StabilityView({title,records,measured,genes,reading,unnamed,onLayout,included,groupOf,presentation,onGenes,renderCt}:Props) {
  const [pending,setPending]=useState<string[]|null>(null),[status,setStatus]=useState('')
  const [frameRef,frameWidth]=useElementWidth<HTMLDivElement>()
- const spreadRef=useRef<SVGSVGElement>(null),rankingRef=useRef<SVGSVGElement>(null),pairwiseRef=useRef<SVGSVGElement>(null)
  const theme=figureTheme(presentation.figureTheme)
  // The new choice shows at once; it is replaced by the saved one, or rolled back if saving fails.
  const compared=(pending??genes).filter(gene=>measured.includes(gene))
@@ -38,7 +57,8 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
  const colorOf=(group:string)=>colored?seriesColor(group,groups.indexOf(group),presentation):null
  const others=measured.filter(gene=>!compared.includes(gene))
  const ranked=result.genes.filter(gene=>gene.m!=null)
- const stem=fileStem(title)
+ const stem=fileStem(title),note=spreadNote(result),teal=palettes[presentation.palette].colors[0]
+ const legends=stabilityLegends(result,{wells:false,reading:reading?'the samples are numbered from the pattern on the plate, not named by you':''})
 
  async function toggle(gene:string,on:boolean) {
   // One change at a time; inputs stay enabled so keyboard focus is not lost while saving.
@@ -49,29 +69,35 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
   catch(error){setStatus(error instanceof Error?error.message:'Could not save the gene choice.')}
   finally{setPending(null)}
  }
- const download=(svg:SVGSVGElement|null,name:string)=>{if(svg)saveFile(svgMarkup(svg),'image/svg+xml;charset=utf-8',`${stem}-${name}.svg`)}
+ const half=Math.max(280,((frameWidth??720)-46)/((frameWidth??720)>720?2:1))
+ const spread=(width:number,ref?:Ref<SVGSVGElement>)=><CtSpreadFigure samples={samples} genes={result.order} groups={groups} colorOf={colorOf} color={teal} theme={theme} width={width} svgRef={ref}/>
+ const ranking=(width:number,ref?:Ref<SVGSVGElement>)=><BarFigure rows={ranked.map(gene=>({label:gene.assay,value:gene.m!,note:gene.rank===1?'best pair':`rank ${gene.rank}`}))} guides={[{value:GENORM_HOMOGENEOUS,label:String(GENORM_HOMOGENEOUS)},{value:GENORM_HETEROGENEOUS,label:String(GENORM_HETEROGENEOUS)}]} title="geNorm M" axisTitle="geNorm M (lower is more stable)" color={teal} theme={theme} width={width} svgRef={ref} italic/>
+ const pairwise=(width:number,ref?:Ref<SVGSVGElement>)=><BarFigure rows={result.pairwise.map(entry=>({label:`V${entry.n}/${entry.n+1}`,value:entry.v}))} guides={[{value:PAIRWISE_CUTOFF,label:String(PAIRWISE_CUTOFF)}]} title="Pairwise variation" axisTitle="Pairwise variation V" color={theme.axis} theme={theme} width={width} svgRef={ref} digits={3}/>
  const saveTable=(kind:'samples'|'ranking',name:string)=>saveFile(stabilityCsv(result)[kind],'text/csv;charset=utf-8',`${stem}-${name}.csv`)
  const listed=[...result.complete,...result.incomplete].sort((a,b)=>byName(a.group,b.group)||byName(a.sample,b.sample))
 
+ const heading=<div className="section-heading"><div><p className="eyebrow">Reference-gene stability</p><h3 id="stability-heading">Which genes stay stable across your samples?</h3>
+  <p className="stability-lede">Raw Ct only: no target gene, control or fold change.{unnamed.length?'':' Each dot is one sample, the mean of its qPCR wells.'}</p></div></div>
+ if(unnamed.length)return <section className="stability-view" aria-labelledby="stability-heading">{heading}<UnnamedWells title={title} records={records} included={included} presentation={presentation} genes={unnamed} onLayout={onLayout} renderCt={renderCt}/></section>
  return <section className="stability-view" aria-labelledby="stability-heading">
-  <div className="section-heading"><div><p className="eyebrow">Reference-gene stability</p><h3 id="stability-heading">Which genes stay stable across your samples?</h3>
-   <p className="stability-lede">Raw Ct only: no target gene, control or fold change. Each dot is one sample, the mean of its qPCR wells.</p></div></div>
-
+  {heading}
   <fieldset className="stability-genes" aria-busy={pending!==null}><legend>Genes compared</legend>
    {measured.map(gene=><label key={gene} className="filter-chip stability-chip"><input type="checkbox" checked={compared.includes(gene)} onChange={event=>void toggle(gene,event.target.checked)}/>{gene}</label>)}
    <p className="helper-text">Recognized reference genes are compared by default. Add a target gene to see how it behaves, or leave out a gene that was not measured in every sample.</p>
    <p role="status" className="helper-text">{status}</p>
   </fieldset>
 
+  {reading&&<p className="stability-reading" role="note"><strong>Based on sample numbers read from the plate.</strong> The export names no samples. Check the pattern above: if it puts wells of different samples together, the ranking is wrong.</p>}
   <div className="stability-summary" role="note">{stabilitySummary(result).map(sentence=><p key={sentence}>{sentence}</p>)}
+   {note&&<p>{note}</p>}
    {result.incomplete.length>0&&<p className="helper-text">{result.incomplete.length} sample{result.incomplete.length===1?' lacks':'s lack'} a compared gene and {result.incomplete.length===1?'is':'are'} left out of geNorm: {result.incomplete.slice(0,6).map(sample=>sample.sample).join(', ')}{result.incomplete.length>6?' …':''}.</p>}
   </div>
 
   {compared.length>0&&samples.length>0&&<figure className="stability-card" ref={frameRef}>
-   <figcaption><strong>Ct of each gene across samples</strong><span>Box: middle half of the samples; line: median; whiskers: lowest to highest sample. Hover a point to follow that sample through every gene: a sample that is high everywhere had less RNA, not unstable genes.</span></figcaption>
+   <figcaption><strong>Ct of each gene across samples</strong><span>Line: median; band: middle half of the samples. Hover a dot to follow that sample through every gene: a sample that is high everywhere had less RNA, not unstable genes.</span></figcaption>
    {!colored&&<p className="helper-text">{groups.length} conditions are more than the palette has colors, so points are not colored. Hover a point to see its condition.</p>}
-   <CtSpreadFigure samples={samples} genes={result.order} groups={groups} colorOf={colorOf} theme={theme} width={(frameWidth??720)-2} svgRef={spreadRef}/>
-   <div className="stability-actions"><button className="quiet-button" onClick={()=>download(spreadRef.current,'ct-spread')}>Download SVG</button><button className="quiet-button" onClick={()=>saveTable('samples','ct-per-sample')}>Ct per sample (CSV)</button></div>
+   {spread((frameWidth??720)-2)}
+   <StabilityExport name={`${stem}-ct-spread`} label="Ct per gene" legend={legends.spread} theme={theme} draw={spread}><button className="quiet-button" onClick={()=>saveTable('samples','ct-per-sample')}>Ct per sample (CSV)</button></StabilityExport>
    <details className="stability-samples"><summary>Ct per sample (table)</summary><div className="results-table-wrap"><table>
     <caption>Mean Ct of each sample's qPCR wells, by condition</caption>
     <thead><tr><th scope="col">Condition</th><th scope="col">Sample</th>{result.order.map(gene=><th scope="col" key={gene}>{gene}</th>)}</tr></thead>
@@ -82,15 +108,13 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
   {ranked.length>0&&<div className="stability-pair">
    <figure className="stability-card">
     <figcaption><strong>geNorm stability (M)</strong><span>Lower is more stable. The two best genes share the last step.</span></figcaption>
-    <BarFigure rows={ranked.map(gene=>({label:gene.assay,value:gene.m!,note:gene.rank===1?'best pair':`rank ${gene.rank}`}))} guides={[{value:GENORM_HOMOGENEOUS,label:String(GENORM_HOMOGENEOUS)},{value:GENORM_HETEROGENEOUS,label:String(GENORM_HETEROGENEOUS)}]}
-     title="geNorm M" axisTitle="geNorm M" color={palettes[presentation.palette].colors[0]} theme={theme} svgRef={rankingRef}/>
-    <div className="stability-actions"><button className="quiet-button" onClick={()=>download(rankingRef.current,'genorm-m')}>Download SVG</button></div>
+    {ranking(half)}
+    <StabilityExport name={`${stem}-genorm-m`} label="geNorm M" legend={legends.ranking} theme={theme} draw={ranking}/>
    </figure>
    {result.pairwise.length>0&&<figure className="stability-card">
     <figcaption><strong>How many reference genes?</strong><span>Pairwise variation when the next gene is added; below {PAIRWISE_CUTOFF} the extra gene adds little.</span></figcaption>
-    <BarFigure rows={result.pairwise.map(entry=>({label:`V${entry.n}/${entry.n+1}`,value:entry.v}))} guides={[{value:PAIRWISE_CUTOFF,label:String(PAIRWISE_CUTOFF)}]}
-     title="Pairwise variation" axisTitle="Pairwise variation V" color={theme.muted} theme={theme} svgRef={pairwiseRef} digits={3}/>
-    <div className="stability-actions"><button className="quiet-button" onClick={()=>download(pairwiseRef.current,'pairwise-variation')}>Download SVG</button></div>
+    {pairwise(half)}
+    <StabilityExport name={`${stem}-pairwise-variation`} label="pairwise variation" legend={legends.pairwise} theme={theme} draw={pairwise}/>
    </figure>}
   </div>}
 
@@ -106,7 +130,7 @@ export function StabilityView({title,records,measured,genes,included,groupOf,pre
    <p>A shift that every gene shares is usually RNA input, not instability. The “shift vs most stable genes” column removes it by subtracting each sample's mean Ct of the two most stable genes (for those two, the other one), which is closer to what a reference gene must not do.</p>
   </details>
 
-  <h4 className="stability-subheading">Ct per condition</h4>
+  <h4 className="stability-subheading">{groups.length>1?'Ct per condition':'Ct per gene, with every qPCR well'}</h4>
   <div className="figure-grid stability-ct-grid">{compared.map(gene=><div key={gene}>{renderCt(gene)}</div>)}</div>
   {others.length>0&&<details className="stability-others"><summary>Other genes on the plate · {others.join(', ')}</summary><div className="figure-grid stability-ct-grid">{others.map(gene=><div key={gene}>{renderCt(gene)}</div>)}</div></details>}
  </section>

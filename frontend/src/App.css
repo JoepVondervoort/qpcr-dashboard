@@ -193,7 +193,7 @@ th {
 .figure-scroll svg { min-width:0; max-width:100%; }
 .figure-settings-grid { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding-top:14px; }
 .figure-settings-grid label { margin:0; }
-.figure-options p { line-height:1.7; }
+.figure-options p { line-height:1.7; margin:0 0 16px; }
 .report-controls { display:flex; flex-wrap:wrap; gap:15px; margin:20px 0; }
 .report-figures > h4 { margin:20px 0 12px; }
 .quality-panel h4 { margin:12px 0; }
@@ -440,6 +440,7 @@ input,select { border-radius:var(--radius); border-color:var(--rule-strong); bac
 .plot-settings-body input,.plot-settings-body select { width:100%; min-width:0; background:white; font-size:var(--text-sm); }
 .plot-settings-body input[type=checkbox] { width:auto; accent-color:var(--muted); }
 .plot-settings-body p,.plot-settings>footer p { font-size:var(--text-xs); color:var(--muted); line-height:1.7; }
+.plot-settings-body .inline-check { margin-right:16px; }
 .settings-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px; }
 .settings-section-heading { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
 .settings-section-heading .text-button { font-size:var(--text-xs); }

@@ -49,6 +49,11 @@ export function sampleCts(records:RawRecord[],{included,groupOf}:{included:(reco
  })
 }
 
+/** Without sample names a well can only be compared with the other wells of its gene: one entry per well. */
+export function wellCts(records:RawRecord[],included:(record:RawRecord)=>boolean):StabilitySample[] {
+ return records.filter(record=>included(record)&&record.ct!=null&&Number.isFinite(record.ct)).map(record=>({key:JSON.stringify([record.run_id,record.plate??null,record.well]),run:record.run_id,sample:record.well,group:'',ct:{[record.assay]:record.ct!},wells:{[record.assay]:{used:1,total:1}}}))
+}
+
 const pairSpread=(rows:Row[],a:string,b:string)=>sampleSD(rows.map(row=>row[a]-row[b]))??0
 
 export function genormM(rows:Row[],genes:string[]):Row {
@@ -150,4 +155,13 @@ export function stabilityCsv(result:StabilityResult):{samples:string;ranking:str
   ranking:csv([['Rank','Gene','Samples','Mean Ct','SD Ct','Condition shift (cycles)','Shift relative to the most stable genes (cycles)','geNorm M'],
    ...result.genes.map(gene=>[gene.rank,gene.assay,gene.n,gene.mean,gene.sd,gene.shift,gene.relativeShift,gene.m])]),
  }
+}
+
+/** Why the gene with the least spread in raw Ct is not among the most stable ones, when that happens; otherwise null. */
+export function spreadNote(result:StabilityResult):string|null {
+ const ranked=result.genes.filter(gene=>gene.m!=null&&gene.sd!=null)
+ if(ranked.length<3)return null
+ const least=[...ranked].sort((a,b)=>a.sd!-b.sd!)[0],best=result.order.slice(0,2)
+ if(best.includes(least.assay))return null
+ return `${least.assay} has the smallest SD of raw Ct, but follows the other genes less closely than ${best.join(' and ')}. The SD also contains differences in the amount of RNA per sample; geNorm M leaves those out, so use M to choose reference genes.`
 }

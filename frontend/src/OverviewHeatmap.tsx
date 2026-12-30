@@ -2,6 +2,7 @@ import {useState,type ReactNode} from 'react'
 import type {AnalysisResult,RawRecord,SampleMetadata,SampleRow} from './types'
 import {sampleAnnotation,sampleKey,mean,categoryLabel,seriesLabel} from './plotData'
 import {comparisonOrder} from './comparisonOrder'
+import {conditionAxis} from './conditionAxis'
 import {chosenControl,sampleControl} from './figureConditions'
 import {FoldLegend} from './FoldLegend'
 import {ctColor,ctDomain,foldColor,foldLabel,foldLimit,groupColumns,sortRows,textOn,typicalN,type GeneOrder} from './heatmapLayout'
@@ -34,7 +35,9 @@ export function OverviewHeatmap({records,annotations,targets,availability,onInsp
  const byRun=(a:Column,b:Column)=>a.runLabel.localeCompare(b.runLabel,undefined,{numeric:true})||a.run.localeCompare(b.run)
  const columns:Column[]=[...comparisonOrder(found.filter(column=>column.time==null)).sort(byRun),
   ...found.filter(column=>column.time!=null).sort((a,b)=>a.series.localeCompare(b.series,undefined,{numeric:true})||byRun(a,b)||a.time!-b.time!)]
- const groups=groupColumns(columns)
+ // Within one run the columns are named as in the figures: shared words once, and a treatment beside its control.
+ const naming=conditionAxis(severalRuns||columns.some(column=>column.time!=null)?[]:columns)
+ const groups=naming.brackets.length?naming.brackets.map(bracket=>({label:bracket.label,span:bracket.keys.length})):groupColumns(columns)
 
  function cell(assay:string,column:Column):Cell {
   const item=availability.find(v=>v.run===column.run&&v.assay===assay),result=item?.result
@@ -82,14 +85,14 @@ export function OverviewHeatmap({records,annotations,targets,availability,onInsp
 
  return <section className="overview-heatmap">
   <div className="section-heading"><div><h3>{raw?'Raw Ct of all genes':'Fold change of all genes'}</h3>
-   <p className="dashboard-footnote">{raw?'Mean Ct of the cultures; darker is a lower Ct, so more template.':'Geometric mean of the cultures against their control; — means no result, not zero.'} Click a cell to see it in the chart.</p></div>
+   <p className="dashboard-footnote">{raw?'Mean Ct of the cultures; darker is a lower Ct, so more template.':'Geometric mean of the cultures against their control; — means no result, not zero.'} Click a cell to see it in the chart.{naming.shared&&<> All conditions: <strong>{naming.shared}</strong>.</>}</p></div>
    <div className="heat-tools">{kindToggle}{!raw&&!empty&&<label className="inline-select">Order<select aria-label="Gene order" value={order} onChange={e=>setOrder(e.target.value as GeneOrder)}><option value="assay">Gene name</option><option value="effect">Largest change first</option></select></label>}
     {empty?null:raw?<figure className="heat-legend" aria-label={`Ct color scale from ${domain[0]} (dark) to ${domain[1]} (light)`}><figcaption>Mean Ct</figcaption><i style={{background:`linear-gradient(90deg,${ctColor(domain[0],domain)},${ctColor(domain[1],domain)})`}}/><span><span>{domain[0]}</span><span>{domain[1]}</span></span></figure>
      :<FoldLegend limit={limit}/>}</div></div>
   {empty?<p className="dashboard-empty">{empty}</p>:!targets.length||!columns.length?<div className="dashboard-empty">No genes or conditions match these filters. Change the filters or select genes.</div>:<div className="heatmap-scroll"><table className="heat-table" data-raw={raw} style={{minWidth:GENE_WIDTH+columns.length*CONDITION_WIDTH}}>
-   <colgroup><col className="heat-gene-col"/>{columns.map(c=><col key={c.key} className={c.isControl&&!raw?'heat-baseline-col':undefined}/>)}</colgroup>
+   <colgroup><col className="heat-gene-col"/>{columns.map(c=><col key={c.key}/>)}</colgroup>
    <thead>{groups.length>0&&<tr><th rowSpan={2} className="heat-corner">Gene</th>{groups.map((group,i)=><th key={i} colSpan={group.span} className="heat-group">{group.label}</th>)}</tr>}
-    <tr>{!groups.length&&<th className="heat-corner">Gene</th>}{columns.map(c=><th key={c.key} className={c.isControl&&!raw?'baseline-col':''}><strong>{c.label}</strong><small>{[c.isControl&&!raw?'control':'',columnN.get(c.key)!=null?`n = ${columnN.get(c.key)}`:''].filter(Boolean).join(' · ')}</small></th>)}</tr></thead>
+    <tr>{!groups.length&&<th className="heat-corner">Gene</th>}{columns.map(c=><th key={c.key} className={c.isControl&&!raw?'baseline-col':''}><strong title={c.label}>{naming.short[c.key]??c.label}</strong><small>{[c.isControl&&!raw?'control':'',columnN.get(c.key)!=null?`n = ${columnN.get(c.key)}`:''].filter(Boolean).join(' · ')}</small></th>)}</tr></thead>
    <tbody>{rows.map(row=><tr key={row.assay}><th><button className="heat-gene" onClick={()=>onInspect(row.assay)} aria-label={`Inspect ${row.assay}`}>{row.assay}</button></th>{row.cells.map(c=>renderCell(row.assay,c))}</tr>)}</tbody></table></div>}
   {(unavailable.length>0||markStale)&&<p className="heat-footnote">{markStale&&<span>† Out of date: recalculate to update. </span>}{unavailable.length>0&&<>No expression result for {unavailable.map((row,i)=><span key={row.assay}>{i?', ':''}<button className="text-button" aria-label={`Inspect ${row.assay}`} title={row.cells.find(c=>c.item?.reason)?.item?.reason} onClick={()=>onInspect(row.assay)}>{row.assay}</button></span>)}. Select one to see why.</>}</p>}
  </section>

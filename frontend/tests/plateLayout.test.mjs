@@ -94,5 +94,7 @@ test('an unfinished plate layout leads the dashboard status',()=>{
  const blocked=dashboardStatus({...base,layout:{blocking:2,unnamedWells:0}})
  assert.equal(blocked.items[0].id,'layout');assert.equal(blocked.level,'action')
  const unnamed=dashboardStatus({...base,qcFindings:0,layout:{blocking:0,unnamedWells:28}})
- assert.equal(unnamed.items[0].id,'layout');assert.equal(unnamed.level,'review');assert.match(unnamed.items[0].text,/28 wells/)
+ assert.equal(unnamed.items[0].id,'layout');assert.equal(unnamed.level,'review');assert.match(unnamed.items[0].text,/28 wells.*left out/)
+ const read=dashboardStatus({...base,layout:{blocking:0,unnamedWells:28,read:true}})
+ assert.match(read.items[0].text,/28 wells/);assert.doesNotMatch(read.items[0].text,/left out/,'wells that the figures show are not called left out')
 })

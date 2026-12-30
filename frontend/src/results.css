@@ -80,7 +80,7 @@
 .heat-legend figcaption { color:var(--ink-soft); font-weight:500; }
 .heat-legend>i { display:block; height:10px; border-radius:2px; }
 .heat-legend>span { display:flex; justify-content:space-between; }
-.heat-legend.fold-legend { padding:0 16px; }
+.heat-legend.fold-legend { min-width:340px; padding:0 18px; }
 .heat-legend.fold-legend>span { position:relative; display:block; height:16px; }
 .heat-legend.fold-legend>span>span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
 
@@ -124,3 +124,11 @@
  .breadcrumb,.topbar { margin-bottom:3mm; }
  .report-figures>h4,.figure-grid-header { break-after:avoid; }
 }
+
+/* Names of the conditions: what they share stands once, the groups as on the figure's axis. */
+.figure-readout .readout-group { padding-top:8px; color:var(--ink); font-weight:600; }
+.figure-readout tbody:first-child .readout-group { padding-top:0; }
+.readout-shared { margin:0 0 8px; color:var(--muted); font-size:var(--text-xs); }
+.grid-shared { margin:0; color:var(--muted); font-size:var(--text-sm); }
+.grid-shared strong { color:var(--ink); font-weight:500; }
+.figure-legend-text { max-width:90ch; color:var(--ink-soft); user-select:all; }

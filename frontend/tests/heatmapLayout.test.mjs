@@ -35,7 +35,7 @@ test('the fold scale stretches to the data, so 9x and 170x look different',()=>{
  assert.equal(foldLimit([170,9]),8);assert.equal(foldLimit([1/20]),5);assert.equal(foldLimit([2**14]),8,'capped at 256x, so ordinary changes keep a color')
  const limit=foldLimit([170,9])
  assert.notEqual(foldColor(9,limit),foldColor(170,limit));assert.equal(foldColor(9),foldColor(170))
- assert.deepEqual(legendTicks(5).map(tick=>tick.label),['1/32×','⅛×','1×','8×','32×'],'no label so close to 1× that they overlap')
+ assert.deepEqual(legendTicks(5).map(tick=>tick.label),['1/32×','0.125×','1×','8×','32×'],'no label so close to 1× that they overlap')
  assert.deepEqual(legendTicks(8).map(tick=>tick.label),['1/256×','1/16×','1×','16×','256×'])
  assert.ok(legendTicks(8).every(tick=>legendGradient(8).includes(tick.color)))
 })
@@ -62,7 +62,7 @@ test('the fold legend is one continuous gradient through all tick colors',()=>{
 })
 
 test('legend ticks label the color scale in fold change',()=>{
- assert.deepEqual(legendTicks().map(tick=>tick.label),['⅛×','¼×','½×','1×','2×','4×','8×'])
+ assert.deepEqual(legendTicks().map(tick=>tick.label),['0.125×','0.25×','0.5×','1×','2×','4×','8×'])
 })
 
 test('rows sort by largest change in either direction when requested',()=>{

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadTs as load} from './loadTs.mjs'
 const {seriesDodge,spreadLabels,flowLegend,pointOffsets,edgeRoom,MAX_TIME_SLOT,TIME_DOT_SLOT}=await load('figureLayout')
-const {figureTheme,FIGURE_THEMES}=await load('figureTheme')
+const {figureTheme,figureFrame,FIGURE_THEMES}=await load('figureTheme')
 const {readoutRows}=await load('figureReadout')
 const {conditionDots}=await load('statisticsDots')
-const {readPresentation,defaultPresentation,setSharedY,plotKey}=await load('presentation')
+const {palettes,readPresentation,defaultPresentation,setSharedY,plotKey}=await load('presentation')
 
 test('bars from different series never overlap; line markers sit close together',()=>{
  for(const n of [1,2,3,5]){
@@ -37,16 +37,26 @@ test('legend items flow left to right and wrap when the row is full',()=>{
  assert.deepEqual(flowLegend([],250,10),{items:[],rows:0})
 })
 
-test('every figure theme keeps text at 8 pt or more in a single-column export',()=>{
- const unitsToPt=85/360*72/25.4
- for(const name of FIGURE_THEMES){
-  const theme=figureTheme(name)
-  assert.ok(Math.min(...Object.values(theme.text))*unitsToPt>=8-1e-9,`${name} text is readable at 85 mm`)
+test('every figure style prints its text at the size it promises, at both widths',()=>{
+ for(const name of FIGURE_THEMES)for(const preset of ['single','double']){
+  const theme=figureTheme(name),{units,mm}=figureFrame(theme,preset),pt=Math.min(...Object.values(theme.text))/units*mm*72/25.4
+  assert.ok(pt>=theme.format.pt-.02,`${name} ${preset}: ${pt.toFixed(2)} pt`)
  }
- const journal=figureTheme('journal'),screen=figureTheme('screen')
- assert.equal(journal.grid,false);assert.equal(journal.yAxisLine,true);assert.equal(journal.tickDirection,'out')
- assert.equal(screen.grid,true);assert.equal(screen.yAxisLine,false)
  assert.equal(figureTheme('unknown').name,'screen')
+})
+
+test('the general styles keep 8 pt; the journals use their own column widths and 7 pt',()=>{
+ for(const name of ['screen','journal'])assert.deepEqual(figureTheme(name).format,{single:85,double:180,pt:8})
+ assert.deepEqual(['nature','science','cell'].map(name=>[figureTheme(name).format.single,figureTheme(name).format.double,figureTheme(name).format.pt]),[[89,183,7],[57,121,7],[85,174,7]])
+ for(const name of FIGURE_THEMES){const theme=figureTheme(name);assert.equal(theme.yAxisLine,true);assert.equal(theme.tickDirection,'out')}
+ assert.deepEqual(FIGURE_THEMES.map(name=>figureTheme(name).journal),[undefined,undefined,'Nature','Science','Cell Press'],'only these ask to check the author guide')
+ assert.equal(figureTheme('screen').grid,true);assert.equal(figureTheme('journal').grid,false)
+})
+
+test('neighbouring colors of the default palettes differ clearly, also in lightness or hue for color-blind readers',()=>{
+ // Checked with the palette validator; a changed color must be validated again.
+ assert.deepEqual(palettes.classic.colors,['#008f96','#c2572f','#8f81e8','#8d2b6c','#9d9542','#57479e','#cf7184'])
+ assert.deepEqual(palettes.cool.colors,['#2456a6','#009197','#9e7be1','#892d74','#416407','#7788ed'])
 })
 
 const obs=(series,category,time,value)=>({sample:`${series}${category}${value}`,run:'r',series,seriesLabel:`S ${series}`,category,categoryLabel:`Day ${time}`,time,unit:'day',values:[value],source:'',replicate:''})

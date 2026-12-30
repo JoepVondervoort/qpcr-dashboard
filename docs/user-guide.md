@@ -461,6 +461,13 @@ fold-change normalization. **Show stability results** opens the results. Name th
 with their conditions as usual, for example `AF22 day 7.1`. Numbered samples are
 compared as one group, **All samples**, until you name them.
 
+**No sample names in the file?** When the plate shows a clear pattern, the figures and the
+ranking use the sample numbers read from it straight away, and say so above the summary.
+Check the pattern: if it puts wells of different samples together, the ranking is wrong.
+Nothing is saved until you choose **Number the samples**. Without a clear pattern you see
+how much the Ct of each gene varies between wells, but no ranking: the workbench must
+first know which wells hold the same sample.
+
 **Genes compared.** Recognized reference genes are compared by default. When fewer than
 two are recognized, all genes are compared. Tick a target gene to see how it behaves, or
 untick a gene that was not measured in every sample. The choice is saved with the
@@ -470,15 +477,17 @@ experiment.
 
 - A summary in words: the most stable pair, the least stable gene, how many reference
   genes are enough, and which genes move with the condition.
-- **Ct of each gene across samples.** Each point is one sample: the mean Ct of its
-  technical replicates, coloured by condition. Boxes span the middle half of the
-  samples. Hover a point to follow that sample through every gene. A sample with a
-  high Ct in every gene had less RNA; its genes are not unstable.
+- **Ct of each gene across samples.** Each dot is one sample: the mean Ct of its
+  qPCR wells, coloured by condition. The line is the median, the band spans the middle
+  half of the samples, and the SD stands under each gene. Hover a dot to follow that
+  sample through every gene. A sample with a high Ct in every gene had less RNA; its
+  genes are not unstable.
 - **geNorm stability (M)** and **How many reference genes?** (pairwise variation).
 - A table that gives for each gene the number of samples, the mean Ct, the SD of Ct,
   the shift between condition means, the same shift relative to the most stable genes,
   and geNorm M. **Ct per sample (table)** lists every sample's values.
-- **Ct per condition**: the usual Ct figure for every compared gene, with export.
+- **Ct per condition** (or **Ct per gene** when there is one group): the usual Ct figure for
+  every compared gene, with export.
   Other genes on the plate are listed below them.
 
 **Calculations.** Omitted, excluded and undetermined wells are left out of a sample's
@@ -503,7 +512,8 @@ amplification efficiency.
   Do not use it as the reference for those conditions. With only two genes compared,
   a shift cannot be attributed to either, so none is flagged.
 
-**Exports.** Each figure downloads as SVG. **Ct per sample (CSV)** and **Download
+**Exports.** Each figure downloads as SVG or 600 dpi PNG in the chosen figure style, and
+**Copy legend text** gives a text to paste under it. **Ct per sample (CSV)** and **Download
 table (CSV)** give the numbers for a spreadsheet.
 
 ## 6. Quality control
@@ -676,23 +686,33 @@ n and the reasons for each result are listed below each figure.
 ## 9. Figures
 
 **Marks.** Every culture is one dot, in every figure and also on top of bars. A horizontal line
-(or the bar) shows the mean of the condition, with whiskers for the SD. Raw Ct figures also
-show the qPCR wells as small faint dots. Among conditions without time points, controls
-are grey. Bars start at 1×, because 1× means no change.
+(or the bar) shows the mean of the condition. Raw Ct figures also show the qPCR wells as small
+faint dots. Among conditions without time points, controls are grey. Bars start at 1×, because
+1× means no change.
 
-**Under each condition** the axis states n, the number of cultures. In a wide figure, and in
-its export, it also says which condition is the control and, when conditions have different
-controls, what each one is compared with (for example *vs 75 nM scrmbl*). With several runs the
-controls are named in the order of the runs. The y-axis then
-reads "Fold change vs own control". With many conditions the chart keeps readable labels and
-scrolls sideways.
+**Error bars** show the SD, from 3 cultures per condition. With one or two cultures an SD says
+little about the spread, so only the dots are shown. **Settings → Style & colors → Error bars**
+can also show them always (from 2 cultures) or never. The numbers beside the chart always give
+the SD.
+
+**Under each condition** the axis states n, the number of cultures, and the name.
+
+- Words that all names start with are written once, below the axis.
+- A treatment stands beside its control, with a line under both that names what they share,
+  such as the dose. *25nm* and *25 nM* are read as the same dose. When there is no room for
+  every name, two colours in a legend name the control and the treatment.
+- When conditions have different controls and share no such name, each one says what it is
+  compared with (for example *vs 75 nM scrmbl*). With several runs the controls are named in the
+  order of the runs. The y-axis then reads "Fold change vs own control".
+- Names are never cut off: long ones are turned, and with many conditions the chart scrolls sideways.
 
 **Expression axis.** The default is a log₂ fold-change axis, so 0.5× and 2× are the
 same distance from 1×. On this axis the line (or bar) and whiskers show the geometric mean
 ×/÷ geometric SD, which is the mean ± SD of log₂ fold change (−ΔΔCt). The heatmap,
 Gene explorer and Key changes use the same geometric mean, so a control
 reads exactly 1×. The Statistics cards show the arithmetic mean saved with each
-analysis and state that they do. Ticks read as fold changes (⅛×, ¼×, ½×, 1×, 2×).
+analysis and state that they do. Ticks read as fold changes (0.25×, 0.5×, 1×, 2×);
+on a short axis also 0.75×, 1.5× and 3×.
 The range always includes 1× and at least two powers of two. A linear axis can be
 chosen per plot (**Settings → Y scale**) or for the whole dashboard
 (**View options → Expression axis**).
@@ -737,10 +757,18 @@ search do not change shared ranges. Numeric X limits use proportional time and s
 their time unit. A plot with an incompatible time unit falls back to an automatic X
 axis and says so.
 
-**Figure style** (under **View options → Figure & export**): **Screen** uses light grid
-lines and open axes; **Journal** uses Arial, closed thin axes, outward ticks and no
-grid lines. Both keep all text at 8 pt or larger at 85 mm width, on screen and in
-every export.
+**Figure style** (under **View options → Figure & export**) sets the look and the sizes, on screen
+and in every export:
+
+| Style | Look | Single / double column | Smallest text |
+| --- | --- | --- | --- |
+| Screen | light grid lines | 85 / 180 mm | 8 pt |
+| Journal | Arial, no grid lines | 85 / 180 mm | 8 pt |
+| Nature | as Journal | 89 / 183 mm | 7 pt |
+| Science | as Journal | 57 / 121 mm | 7 pt |
+| Cell Press | as Journal | 85 / 174 mm | 7 pt |
+
+Journals change their requirements, so check the author guide before you submit.
 
 Appearance settings are stored per experiment in your browser. They do not create
 analysis versions or change results. The interface uses the bundled Inter typeface,
@@ -786,17 +814,19 @@ app has a newer result for one of its genes.
 Each figure has an **Export** menu with:
 
 - **Vector SVG**, which stays sharp at any size and can be edited;
-- **600 dpi PNG**, sized for the selected publication width and including
+- **PNG · 600 dpi**, sized for the selected publication width and including
   physical-resolution metadata;
+- **Copy legend text**: a text to paste under the figure and edit, with what the dots, line
+  and error bars are, the control, the reference genes and n. The same text is under **Notes**;
 - the plotted data as CSV, with a `visible_under_axis_limits` column; and
 - the methods and provenance as JSON.
 
-Figures are available at 85 mm (single column) and 180 mm (double column) width with
-text of at least 8 pt; dashboard panels export at 85 mm. Exports include axes,
-legends, n, the dot of each culture, the control of each condition, uncertainty labels, axis limits, styling,
-color keys, cropping notes and provisional or out-of-date status. Notes that compact
-on-screen panels hide are always included in exports. Empty figures cannot be
-exported.
+Choose the width under **View options → Publication width**; the sizes depend on the **Figure
+style** (section 9). Dashboard panels export at single-column width. The file holds the figure
+alone: axes, dots, n, conditions and their controls. It always says when results are out of
+date or when axis limits leave out data. Points that still need review stand in the legend text,
+under **Check before use**. Tick **Notes under exported figures** to print all notes below the
+figure as well. Empty figures cannot be exported.
 
 **Export PDF** (All genes), **Print current view / Save PDF** (View options) and
 **Print selected report / Save PDF** (Figure builder) open the browser print dialog to save a

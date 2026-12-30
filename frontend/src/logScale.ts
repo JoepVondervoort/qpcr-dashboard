@@ -4,17 +4,21 @@ export type YScale='linear'|'log2'
 export type FoldSummary={center:number;upper:number;lower:number;sd:number|null}
 
 const MAX_LOG_TICKS=9
+/** Between two powers of two: 0.75×, 1.5×, 3×. Labelled while the axis spans at most this many doublings; lower ones (0.375×) are not round. */
+const HALFWAY=Math.log2(1.5),LOWEST_HALFWAY=Math.log2(.75),MAX_HALFWAY_SPAN=2.6
 
 /**
- * Integer log2 ticks (powers of two). Steps widen so a wide range stays readable; a range
- * inside one doubling falls back to labelling its two ends.
+ * Powers of two, with the round fold changes halfway (0.75×, 1.5×) on a narrow axis. Steps widen so a wide
+ * range stays readable; a range without any of these falls back to labelling its two ends.
  */
 export function log2AxisTicks(low:number,high:number,requestedStep?:number|null):number[] {
  const span=Math.max(1,high-low)
  const step=requestedStep&&requestedStep>0?Math.max(1,Math.round(requestedStep)):Math.max(1,Math.ceil(span/(MAX_LOG_TICKS-1)))
  const first=Math.ceil((low-1e-9)/step)*step
  const ticks=Array.from({length:Math.max(0,Math.floor((high-first)/step+1e-9)+1)},(_,i)=>first+i*step)
- return ticks.length>=2?ticks:[...new Set([low,...ticks,high])].sort((a,b)=>a-b)
+ const halfway=!requestedStep&&high-low<=MAX_HALFWAY_SPAN?Array.from({length:Math.ceil(high)-Math.floor(low)+1},(_,i)=>Math.floor(low)-1+i+HALFWAY).filter(tick=>tick>=Math.max(low,LOWEST_HALFWAY)-1e-9&&tick<=high+1e-9):[]
+ const all=[...ticks,...halfway].sort((a,b)=>a-b)
+ return all.length>=2?all:[...new Set([low,...all,high])].sort((a,b)=>a-b)
 }
 
 /** Number of ticks a log2 axis would draw for fold-change limits and a step in doublings. */
@@ -35,12 +39,12 @@ export function log2Domain(values:number[],headroom=0):[number,number] {
  return [low-pad,high+pad+headroom]
 }
 
-const FRACTIONS:Record<number,string>={[-1]:'½',[-2]:'¼',[-3]:'⅛'}
-/** Fold-change label for a log2 tick: 2×, ½×, 1/16×; ends of a narrow axis keep two significant figures. */
+const SMALLEST_DECIMAL=-3
+/** Fold-change label for a log2 tick: 2×, 0.5×, 0.125×, then 1/16×; other values keep two significant figures. */
 export function foldTickLabel(log2Value:number):string {
  const whole=Math.round(log2Value)
  if(Math.abs(log2Value-whole)>1e-9)return `${Number((2**log2Value).toPrecision(2))}×`
- return whole>=0?`${2**whole}×`:`${FRACTIONS[whole]??`1/${2**-whole}`}×`
+ return whole<SMALLEST_DECIMAL?`1/${2**-whole}×`:`${2**whole}×`
 }
 
 /**

@@ -12,7 +12,7 @@ function Summaries({entries}:{entries:Placed[]}) {
 }
 
 /** The export names no samples: the workbench offers its reading of the plate, or the layout tools. */
-export function NumberSamplesStep({suggestions,problem,busy,onNumber,onLayout}:{suggestions:LayoutSuggestion[];problem:string|null;busy:boolean;onNumber:()=>void;onLayout:()=>void}) {
+export function NumberSamplesStep({suggestions,problem,busy,previewed=false,onNumber,onLayout}:{suggestions:LayoutSuggestion[];/** The stability figures below already use a clear pattern, without saving it. */previewed?:boolean;problem:string|null;busy:boolean;onNumber:()=>void;onLayout:()=>void}) {
  if(!suggestions.length)return null
  const doubts=doubtsOf(suggestions)
  const unnamed=suggestions.some(suggestion=>suggestion.kind==='unnamed')
@@ -22,6 +22,7 @@ export function NumberSamplesStep({suggestions,problem,busy,onNumber,onLayout}:{
    <p>{unnamed?'The export does not say which sample is in which well.':'The export gives every well the same name.'} The workbench read the pattern from the plate and its Ct values:</p>
    <Summaries entries={suggestions}/>
    {doubts.length>0&&<><p>It is not sure, because:</p><ul className="numbering-doubts">{doubts.map(doubt=><li key={doubt}>{doubt}</li>)}</ul></>}
+   {previewed&&!doubts.length&&<p>The stability figures already use this pattern, so you can check it. <strong>Nothing is saved until you choose Number the samples.</strong></p>}
    <p>Numbered samples are one group, “All samples”, until you give them their names. You can rename them or undo the numbering at any time.</p></div>
   <div className="question-actions"><button disabled={busy} onClick={onNumber}>{busy?'Numbering…':doubts.length?'Use this guess':'Number the samples'}</button>
    <button className="quiet-button" onClick={onLayout}>Set up the layout myself</button></div>

@@ -1,7 +1,7 @@
 export type StatusLevel='action'|'review'|'info'
 export type StatusItem={id:'layout'|'stale'|'replicates'|'shared'|'numbered'|'qc'|'names'|'design'|'draft'|'confounded'|'roles';level:StatusLevel;text:string}
 export type DashboardStatus={level:StatusLevel|'ok';headline:string;items:StatusItem[]}
-export type StatusInput={staleCount:number;resultCount:number;qcFindings:number;nameChecks?:number;designConfirmed:boolean;draftDirty:boolean;confounded:boolean;mixedRoles:string[];layout?:{blocking:number;unnamedWells:number}
+export type StatusInput={staleCount:number;resultCount:number;qcFindings:number;nameChecks?:number;designConfirmed:boolean;draftDirty:boolean;confounded:boolean;mixedRoles:string[];layout?:{blocking:number;unnamedWells:number;/** The figures already use the sample numbers read from the plate. */read?:boolean}
  /** What unconfirmed replicates were read as, for example "3 cultures × 4 qPCR wells". */
  replicates?:string
  /** Shared names that could be split into cultures but were not. */
@@ -14,10 +14,10 @@ const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`
 
 /** Single source of truth for what the dashboard asks the scientist to check, most urgent first. */
 export function dashboardStatus(input:StatusInput):DashboardStatus {
- const layout=input.layout??{blocking:0,unnamedWells:0},shared=input.sharedNames??0
+ const layout:NonNullable<StatusInput['layout']>=input.layout??{blocking:0,unnamedWells:0},shared=input.sharedNames??0
  const candidates:(StatusItem|false)[]=[
   layout.blocking>0&&{id:'layout',level:'action',text:`Plate layout needed: ${plural(layout.blocking,'sample name')} cover${layout.blocking===1?'s':''} more wells than one sample's replicates`},
-  !layout.blocking&&layout.unnamedWells>0&&{id:'layout',level:'review',text:`${plural(layout.unnamedWells,'well')} with a gene but no sample name are left out of the analysis`},
+  !layout.blocking&&layout.unnamedWells>0&&{id:'layout',level:'review',text:layout.read?`${plural(layout.unnamedWells,'well')} without a sample name: the figures use the sample numbers read from the plate`:`${plural(layout.unnamedWells,'well')} with a gene but no sample name are left out of the analysis`},
   input.staleCount>0&&{id:'stale',level:'action',text:input.staleCount>=input.resultCount?'Results are out of date: samples, design or QC changed after they were calculated':`${input.staleCount} of ${input.resultCount} results are out of date`},
   Boolean(input.replicates)&&{id:'replicates',level:'review',text:`Replicates were read from the plate: ${input.replicates}. Is this right?`},
   shared>0&&{id:'shared',level:'review',text:`${plural(shared,'sample name')} may cover several cultures`},

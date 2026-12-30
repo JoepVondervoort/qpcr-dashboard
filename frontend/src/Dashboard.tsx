@@ -10,7 +10,7 @@ import {DistributionDiagnostics} from './DistributionDiagnostics'
 import {PublicationFigure} from './PublicationFigure'
 import {QualityPanel} from './QualityPanel'
 import {OverviewHeatmap,type Availability} from './OverviewHeatmap'
-import {automaticYRange,colorGroups,type ColorBy,type ColorGroup,type PlotOptions} from './plotOptions'
+import {MIN_SPREAD_N,automaticYRange,colorGroups,type ColorBy,type ColorGroup,type PlotOptions} from './plotOptions'
 import {StatisticsResults} from './StatisticsPanel'
 import {analysisGroup,coherentAnalyses,observation,seriesLabel,sampleKey,sampleAnnotation,sampleFactors,type Observation} from './plotData'
 import {StabilityView} from './StabilityView'
@@ -22,7 +22,7 @@ import {CalculationPanel} from './CalculationPanel'
 import {DashboardFilters,type FactorGroup} from './DashboardFilters'
 import type {SampleRef} from './FigureMarks'
 import {defaultCulture} from './calculation'
-import {axisControl,chosenControl,controlPairs,sampleControl} from './figureConditions'
+import {axisControl,chosenControl,controlPairs,figureCategories,sampleControl} from './figureConditions'
 import {readingSummary} from './replicateReading'
 import {dashboardStatus} from './status'
 import {groupQualityFlags} from './qcGroups'
@@ -32,12 +32,15 @@ import {FIGURE_THEMES,figureTheme} from './figureTheme'
 import {baselineNotes,detectionSummary,effectiveBaselines} from './resultNotes'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
 import {UNASSIGNED} from './sampleNumbering'
+import {shownWells} from './shownWells'
+import {readSamples} from './suggestedSamples'
+import {conditionAxis} from './conditionAxis'
 
 type Props={allGenes?:boolean;plateChecks:PlateChecks;experiment:Experiment;versions:{id:string;created_at:string;result:AnalysisResult}[];currentResult:AnalysisResult|null;referenceAssays:string[];annotations:Record<string,SampleMetadata>;
  onPreview:(run:string,assay:string,exclusions:Record<string,string>)=>Promise<ExclusionPreview>;onQuality:(change:QualityChange)=>Promise<void>;
  onRebuild:()=>Promise<{errors:{run_id?:string;target_assay?:string;reason:string}[];runs_rebuilt:number}>;draftDirty:boolean;onSetup:(run?:string)=>void;onSamples:()=>void;onLayout:()=>void;onStabilityGenes:(genes:string[])=>Promise<void>;snapshot?:AnalysisResult|null;onClearSnapshot:()=>void;onStatistics:(result:AnalysisResult)=>void}
 const profile=(r:AnalysisResult)=>r.profile_id??JSON.stringify([r.reference_assays,r.baseline_samples??r.baseline_sample,r.sample_groups,r.excluded_samples,r.excluded_measurements])
-export function Dashboard({allGenes=false,plateChecks,experiment,versions,currentResult,referenceAssays,annotations,onQuality,onPreview,onRebuild,draftDirty,onSetup,onSamples,onLayout,onStabilityGenes,snapshot,onClearSnapshot,onStatistics}:Props) {
+export function Dashboard({allGenes=false,plateChecks,experiment,versions,currentResult,referenceAssays,annotations:savedAnnotations,onQuality,onPreview,onRebuild,draftDirty,onSetup,onSamples,onLayout,onStabilityGenes,snapshot,onClearSnapshot,onStatistics}:Props) {
  const {presentation,setPresentation,storageNotice,canUndoPresentation,undoPresentation}=usePresentation(experiment.id)
  const [previousOrder,setPreviousOrder]=useState<string[]|null>(null),[dragging,setDragging]=useState<string|null>(null),[dropTarget,setDropTarget]=useState<string|null>(null),[layoutStatus,setLayoutStatus]=useState(''),[geneSearch,setGeneSearch]=useState(''),[pinnedOnly,setPinnedOnly]=useState(false)
  const [runFilter,setRunFilter]=useState('all'),[seriesFilter,setSeriesFilter]=useState('all'),[timeFilter,setTimeFilter]=useState('all'),[chosenAssays,setChosenAssays]=useState<string[]|null>(null)
@@ -55,9 +58,11 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  // The first calculation of an experiment opens on its fold changes; later ones keep the chosen tab.
  const [hadResult,setHadResult]=useState(Boolean(currentResult))
  if(currentResult&&!hadResult){setHadResult(true);setTab('expression')}
- const records=experiment.raw_records??[],runs=experiment.parsed_summary?.runs??[],revision=experiment.context_revision??0
+ const runs=experiment.parsed_summary?.runs??[],revision=experiment.context_revision??0
  // A reference-gene stability experiment compares raw Ct of candidate genes; it has no fold changes to show.
  const stability=experiment.analysis_type?.type==='reference_stability'
+ // Its figures need to know which wells hold one sample: a clear pattern on the plate is used at once, and said so; nothing is saved.
+ const {records,annotations,used:reading}=readSamples(experiment.raw_records??[],savedAnnotations,stability?(experiment.layout_suggestions??[]).filter(suggestion=>suggestion.confident):[])
  const assays=orderedAssays([...new Set(records.map(r=>r.assay))].sort(),presentation.order),selectedAssays=(chosenAssays??assays).filter(a=>assays.includes(a))
  const allResults=[...(currentResult?[currentResult]:[]),...versions.map(v=>v.result)].filter(r=>Array.isArray(r.samples)).sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??''))
  const candidates=snapshot?[snapshot]:coherentAnalyses(allResults)
@@ -66,10 +71,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const isTechnical=(r:RawRecord)=>metadata(r).role==='technical_control'
  const selectedRuns=runs.filter(r=>runFilter==='all'||r.id===runFilter)
  const inRun=(r:RawRecord)=>runFilter==='all'||r.run_id===runFilter
- // Unnamed wells stay visible until a sample of their run is named, so raw data shows before a layout exists. From
- // then on they are left out, as the analysis leaves them out; a stability comparison only ever compares named samples.
- const namedRuns=new Set(records.filter(r=>r.sample!==UNASSIGNED&&!isTechnical(r)).map(r=>r.run_id))
- const biological=records.filter(r=>!isTechnical(r)&&!(r.sample===UNASSIGNED&&(namedRuns.has(r.run_id)||stability))),runBiological=biological.filter(inRun)
+ const biological=shownWells(records,isTechnical),runBiological=biological.filter(inRun)
  const factorValue=(m:SampleMetadata,key:'cell_line'|'confluency')=>sampleFactors(m)[key].trim()||'Not annotated'
  const confluencyOptions=[...new Set(biological.map(r=>factorValue(metadata(r),'confluency')))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
  const cellLineOptions=[...new Set(biological.map(r=>factorValue(metadata(r),'cell_line')))].sort()
@@ -120,7 +122,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
    const compared=runSettings.get(first.run_id);if(compared&&!technical)point.control=chosenControl(compared,first.sample)
    if(showExcluded){const removed=rows.filter(r=>r.ct!=null&&(r.omit||experiment.measurement_exclusions?.[r.measurement_id!]||sampleExcluded));point.omitted=removed.map(r=>r.ct!);point.omittedDetails=removed.map(r=>({well:r.well,reason:r.omit?'Instrument omitted':experiment.measurement_exclusions?.[r.measurement_id!]??'Sample excluded in saved analysis'}))}
    point.data=rows.map(r=>({run:r.run_name,sample_instance_id:sampleKey(r.run_id,r.sample),sample:r.sample,well:r.well,assay:r.assay,ct:r.ct,status:r.status,instrument_omitted:r.omit,exclusion_reason:experiment.measurement_exclusions?.[r.measurement_id!]??(sampleExcluded?'Sample excluded in saved analysis':''),used_in_mean:included(r),plotted:included(r)||(showExcluded&&r.ct!=null&&(r.omit||!!experiment.measurement_exclusions?.[r.measurement_id!]||sampleExcluded)),cell_line:sampleFactors(metadata(r)).cell_line,confluency:sampleFactors(metadata(r)).confluency,condition:metadata(r).condition,series:metadata(r).series,time:metadata(r).timepoint,time_unit:metadata(r).time_unit,biological_replicate:metadata(r).replicate,biological_unit_id:metadata(r).biological_unit_id??'',source_sheet:r.sheet,source_row:r.row_number,measurement_id:r.measurement_id}))
-   return point
+   return first.sample===UNASSIGNED?{...point,unnamed:true,categoryLabel:'No sample name'}:point
   })
   return {points,data}
  }
@@ -131,15 +133,17 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  function inheritOptions(kind:'ct'|'expression',assay:string,technical=false){setPresentation(current=>{const overrides={...current.plotOverrides};delete overrides[plotKey(kind,assay,technical)];return {...current,plotOverrides:overrides}})}
  const panelMode=allGenes||mode==='report'
  const measured=assays.filter(assay=>assay!=='Unassigned assay'&&biological.some(r=>r.assay===assay&&r.sample!==UNASSIGNED&&r.ct!=null&&r.status==='detected'))
+ // Measured, but only in wells without a sample name: there is raw data to show and nothing to compare yet.
+ const unnamedGenes=measured.length?[]:assays.filter(assay=>assay!=='Unassigned assay'&&biological.some(r=>r.assay===assay&&r.ct!=null))
  const stabilityGenes=experiment.analysis_type?.stability_genes??defaultStabilityGenes(measured)
  const usableWell=(r:RawRecord)=>!r.omit&&!experiment.measurement_exclusions?.[r.measurement_id!]&&r.status==='detected'&&r.ct!=null&&Number.isFinite(r.ct)
  function rawFigure(assay:string,technical=false,toolbar?:ReactNode){
-  const {points,data}=rawPoints(assay,technical)
+  const {points,data}=rawPoints(assay,technical),controlWells=data.length?0:records.filter(r=>r.assay===assay&&inRun(r)&&isTechnical(r)).length
   const sourceIds=new Set(data.map(r=>r.measurement_id))
   const scopedExclusions=Object.fromEntries(Object.entries(experiment.measurement_exclusions??{}).filter(([id])=>sourceIds.has(id)))
   const scopedQuality={unresolved_in_experiment:experiment.quality?.unresolved_count,spread_threshold:experiment.quality?.spread_threshold,
     flags:(experiment.quality?.flags??[]).filter(f=>f.assay===assay&&data.some(r=>r.run_id===f.run_id&&r.sample===f.sample)).map(f=>({id:f.id,run_id:f.run_id,sample:f.sample,assay:f.assay,message:f.message,status:f.status,review:f.review}))}
-  return <PublicationFigure key={`${technical?'qc':'ct'}:${assay}`} title={assay} subtitle={technical?'Technical control · raw Ct · QC only':stability?'Raw Ct per condition':savedRefs.includes(assay)?'Reference gene · raw Ct':'Target gene · raw Ct'} observations={points} kind="ct" technical={technical} colorDomain={colorDomain} labelFor={displayLabel} timeAxisLabel={timeAxisLabel} preset={allGenes?'single':preset} compactDisplay={panelMode} panelNotes={mode==='report'?'always':'print'} toolbar={toolbar} presentation={presentation} sharedRange={sharedRanges.ct} colorDomains={colorDomains} onOptionsChange={(options,scope)=>saveOptions('ct',assay,technical,options,scope)} onInherit={()=>inheritOptions('ct',assay,technical)} reviewNote={provisional?'Provisional: QC findings or the study design still need review':'QC findings reviewed'} methods={{filters:technical?{run:runFilter,assay,qc:'Condition and time filters not applied'}:filterContext,design:experiment.experiment_design,context_revision:revision,exclusions:scopedExclusions,qc:scopedQuality}}
+  return <PublicationFigure key={`${technical?'qc':'ct'}:${assay}`} title={assay} subtitle={technical?'Technical control · raw Ct · QC only':stability?'Raw Ct per condition':savedRefs.includes(assay)?'Reference gene · raw Ct':'Target gene · raw Ct'} observations={points} kind="ct" technical={technical} colorDomain={colorDomain} labelFor={displayLabel} timeAxisLabel={timeAxisLabel} emptyMessage={controlWells?`${assay} was only measured in ${controlWells} control well${controlWells===1?'':'s'} (${[...new Set(records.filter(r=>r.assay===assay&&inRun(r)).map(r=>r.sample))].join(', ')}), which are not shown here.`:undefined} preset={allGenes?'single':preset} compactDisplay={panelMode} panelNotes={mode==='report'?'always':'print'} toolbar={toolbar} presentation={presentation} sharedRange={sharedRanges.ct} colorDomains={colorDomains} onOptionsChange={(options,scope)=>saveOptions('ct',assay,technical,options,scope)} onInherit={()=>inheritOptions('ct',assay,technical)} reviewNote={provisional?'Provisional: QC findings or the study design still need review':'QC findings reviewed'} methods={{filters:technical?{run:runFilter,assay,qc:'Condition and time filters not applied'}:filterContext,design:experiment.experiment_design,context_revision:revision,exclusions:scopedExclusions,qc:scopedQuality}}
    missing={data.filter(r=>r.ct==null||r.status!=='detected').length} omitted={data.filter(r=>r.omit||experiment.measurement_exclusions?.[r.measurement_id!]).length}/>
  }
  function normalizedPoints(assay:string){
@@ -165,14 +169,14 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const badges=entries.filter(e=>e.reference||!e.result||(mixedStale&&e.stale))
  const coverage=badges.length?<div className="coverage-badges" aria-label={`${assay} run coverage`}>{badges.map(e=><span key={e.run} className={e.reference?'reference-badge':!e.result?'unavailable-badge':'stale-badge'} title={e.reason}>{shortRun(e.run)}: {e.reference?'reference gene':!e.result?'unavailable':'out of date'}</span>)}</div>:undefined
  return <div className="normalized-wrapper" key={assay}>
-   <PublicationFigure title={assay} status={coverage} toolbar={toolbar} selected={canExplain&&explained?.assay===assay?explained:null} onSelectSample={canExplain?(run,sample)=>explain(assay,run,sample):undefined} subtitle={analyses.length?`Reference genes: ${refs.join(' / ')} · control: ${axisControl(points)}`:'No fold change available'} observations={points} kind="expression" bars={view==='bars'} threshold={showThreshold&&threshold.length===1?threshold[0]:undefined} colorDomain={colorDomain} labelFor={displayLabel} timeAxisLabel={analyses[0]?.experiment_design?.time_origin?`Time from ${analyses[0].experiment_design.time_origin}`:'Time'} preset={allGenes?'single':preset} compactDisplay={panelMode} panelNotes={mode==='report'?'always':'print'} presentation={presentation} evidence={evidence} sharedRange={sharedRanges.expression} sharedLogRange={sharedRanges.expressionLog} colorDomains={colorDomains} onOptionsChange={(options,scope)=>saveOptions('expression',assay,false,options,scope)} onInherit={()=>inheritOptions('expression',assay)} reviewNote={note} methods={{filters:filterContext,current_quality:{unresolved_count:experiment.quality?.unresolved_count,reviewed_count:experiment.quality?.reviewed_count,spread_threshold:experiment.quality?.spread_threshold},analyses:analyses.map(r=>({id:r.analysis_id,settings:r.analysis_settings,revision:r.context_revision,stale:stale(r),statistics:r.statistics,design:r.experiment_design,qc:r.qc_summary,baseline_used:effectiveBaselines(r),baseline_note:r.baseline_note,detection_notes:r.detection_notes})),coverage:entries.map(e=>({run:e.run,state:e.result?e.stale?'stale':'available':'unavailable',reason:e.reason}))}} emptyMessage={missing.map(e=>`${shortRun(e.run)}: ${e.reason}`).join(' ')||'No complete cultures match these filters.'}
+   <PublicationFigure title={assay} status={coverage} toolbar={toolbar} selected={canExplain&&explained?.assay===assay?explained:null} onSelectSample={canExplain?(run,sample)=>explain(assay,run,sample):undefined} subtitle={analyses.length?`Reference genes: ${refs.join(' / ')} · control: ${controlTitleOf(points)}`:'No fold change available'} observations={points} kind="expression" references={[...new Set(analyses.flatMap(r=>r.reference_assays))]} bars={view==='bars'} threshold={showThreshold&&threshold.length===1?threshold[0]:undefined} colorDomain={colorDomain} labelFor={displayLabel} timeAxisLabel={analyses[0]?.experiment_design?.time_origin?`Time from ${analyses[0].experiment_design.time_origin}`:'Time'} preset={allGenes?'single':preset} compactDisplay={panelMode} panelNotes={mode==='report'?'always':'print'} presentation={presentation} evidence={evidence} sharedRange={sharedRanges.expression} sharedLogRange={sharedRanges.expressionLog} colorDomains={colorDomains} onOptionsChange={(options,scope)=>saveOptions('expression',assay,false,options,scope)} onInherit={()=>inheritOptions('expression',assay)} reviewNote={note} methods={{filters:filterContext,current_quality:{unresolved_count:experiment.quality?.unresolved_count,reviewed_count:experiment.quality?.reviewed_count,spread_threshold:experiment.quality?.spread_threshold},analyses:analyses.map(r=>({id:r.analysis_id,settings:r.analysis_settings,revision:r.context_revision,stale:stale(r),statistics:r.statistics,design:r.experiment_design,qc:r.qc_summary,baseline_used:effectiveBaselines(r),baseline_note:r.baseline_note,detection_notes:r.detection_notes})),coverage:entries.map(e=>({run:e.run,state:e.result?e.stale?'stale':'available':'unavailable',reason:e.reason}))}} emptyMessage={missing.map(e=>`${shortRun(e.run)}: ${e.reason}`).join(' ')||'No complete cultures match these filters.'}
     footer={allGenes?undefined:<>{baselineNotes(analyses).map(note=><p key={note} className="figure-coverage-note">{note}</p>)}{evidence.some(entry=>entry.p!=null)&&<EvidenceSummary evidence={evidence}/>}{showThreshold&&threshold.length>1&&<p className="figure-coverage-note">Saved effect thresholds differ between runs. Select one run to show its threshold line.</p>}{analyses.length>0&&mode==='report'&&<div className="figure-analysis-links"><button className="quiet-button" onClick={()=>onStatistics(analyses[0])}>Statistics &amp; assumptions</button></div>}{!panelMode&&missing.length>0&&points.length>0&&<p className="figure-coverage-note">{missing.map(e=>`${shortRun(e.run)} unavailable: ${e.reason}`).join(' ')}</p>}</>}/>
   </div>
  }
  const expressionPoints=targets.flatMap(assay=>normalizedPoints(assay).points)
  // A shown threshold line belongs inside the shared expression range, like it does in automatic ranges.
  const shownThresholds=showThreshold?[...new Set(candidates.map(r=>r.hit_threshold??1.5))]:[]
- const sharedRanges={ct:automaticYRange(selectedAssays.flatMap(assay=>[...rawPoints(assay).points,...rawPoints(assay,true).points]),'ct'),expression:automaticYRange(expressionPoints,'expression','linear',shownThresholds),expressionLog:automaticYRange(expressionPoints,'expression','log2',shownThresholds)}
+ const sharedRanges={ct:automaticYRange(selectedAssays.flatMap(assay=>[...rawPoints(assay).points,...rawPoints(assay,true).points]),'ct','linear',[],presentation.plotDefaults.ct.style.errorBars),expression:automaticYRange(expressionPoints,'expression','linear',shownThresholds,presentation.plotDefaults.expression.style.errorBars),expressionLog:automaticYRange(expressionPoints,'expression','log2',shownThresholds,presentation.plotDefaults.expression.style.errorBars)}
  const colorSources=biological.map(record=>{const m=metadata(record),point=observation(record.sample,record.run_id,record.run_name,m,[],'');point.data=[{...sampleFactors(m),series:m.series,run:record.run_name}];return point})
  const colorDomains=Object.fromEntries((['series','condition','confluency','cell_line','run','sample'] as ColorBy[]).map(by=>[by,colorGroups(colorSources,by)])) as Record<ColorBy,ColorGroup[]>
  const geneView=geneKind??(candidates.length?'expression':'ct')
@@ -183,9 +187,13 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const rawOverview=(overviewKind??(candidates.length?'expression':'raw'))==='raw'
  // Matches the figures: a dashboard-wide custom series color wins over the palette.
  const seriesColorOf=(label:string,kind:'ct'|'expression'='expression')=>presentation.plotDefaults[kind].style.groups[label]?.outline??seriesColor(label,Math.max(0,colorDomain.indexOf(label)),presentation)
+ // The names of the conditions together, so that what they share is said once above the figures.
+ const namingOf=(points:Observation[])=>conditionAxis(points.some(point=>point.time!=null||point.unnamed)?[]:figureCategories(points))
+ const controlsOf=(points:Observation[])=>{const naming=namingOf(points);return naming.brackets.length&&naming.controlName?[`${naming.controlName}, each within its own group`]:controlPairs(points)}
+ const controlTitleOf=(points:Observation[])=>namingOf(points).controlName??axisControl(points)
  const gridSeries=[...new Set(scope.map(r=>observation(r.sample,r.run_id,r.run_name,metadata(r),[],'').seriesLabel))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
  function gridHeader(kind:'ct'|'expression',children?:ReactNode){
-  return <FigureGridHeader series={gridSeries} colorOf={label=>presentation.plotDefaults[kind].style.colorBy==='series'?seriesColorOf(label,kind):null} labelFor={displayLabel} kind={kind} scale={kind==='expression'?presentation.plotDefaults.expression.axes.yScale:'linear'} bars={kind==='expression'&&view==='bars'} significance={kind==='expression'&&presentation.showSignificance} control={axisControl(expressionPoints)} pairs={controlPairs(expressionPoints)} timed={times.length>0} timeUnit={times.length&&new Set(times.map(([,m])=>m.time_unit)).size===1?times[0][1].time_unit:undefined}>{children}</FigureGridHeader>
+  return <FigureGridHeader series={gridSeries} colorOf={label=>presentation.plotDefaults[kind].style.colorBy==='series'?seriesColorOf(label,kind):null} labelFor={displayLabel} kind={kind} scale={kind==='expression'?presentation.plotDefaults.expression.axes.yScale:'linear'} bars={kind==='expression'&&view==='bars'} significance={kind==='expression'&&presentation.showSignificance} control={controlTitleOf(expressionPoints)} shared={displayLabel(namingOf(kind==='expression'?expressionPoints:selectedAssays.flatMap(assay=>rawPoints(assay).points)).shared)} spreadFrom={{auto:MIN_SPREAD_N,always:2,never:undefined}[presentation.plotDefaults[kind].style.errorBars]} unnamed={kind==='ct'&&scope.length>0&&scope.every(r=>r.sample===UNASSIGNED)} pairs={controlsOf(expressionPoints)} timed={times.length>0} timeUnit={times.length&&new Set(times.map(([,m])=>m.time_unit)).size===1?times[0][1].time_unit:undefined}>{children}</FigureGridHeader>
  }
  const missingNote=(assays:string[])=>assays.length>0&&<div className="unavailable-genes"><p>No expression result</p><ul>{assays.map(assay=><li key={assay}><strong>{assay}</strong> {availability.filter(a=>a.assay===assay&&!a.result&&!a.reference).map(a=>`${shortRun(a.run)}: ${a.reason}`).join(' ')}</li>)}</ul></div>
  const sharedKind=geneView==='expression'?'expression' as const:'ct' as const
@@ -196,7 +204,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
   const analyses=candidates.filter(r=>r.target_assay===assay&&(runFilter==='all'||r.run_id===runFilter))
   const openQc=groupQualityFlags(qcFlags.filter(f=>f.assay===assay)).filter(g=>g.unresolved>0).length
   const notes=baselineNotes(analyses),detection=kind==='expression'?detectionSummary(analyses,sample=>withoutPrefix(sample,samplePrefix)):null
-  const pairs=controlPairs(points)
+  const pairs=controlsOf(points)
   const controls=<>{pairs.length?pairs.map(pair=><span key={pair} className="readout-pair">{pair}</span>):points.length?axisControl(points):'—'}{notes.map(note=><small key={note} className="readout-note">{note}</small>)}</>
   const facts:ReadoutFact[]=kind==='expression'?[{label:'Reference genes',value:[...new Set(analyses.flatMap(r=>r.reference_assays))].join(' + ')||'—'},{label:'Control',value:controls},
    ...(detection?[{label:'Wells',value:<details className="readout-detection"><summary>{detection.text}</summary><p>{detection.detail}. Their means use the detected wells only.</p></details>}]:[]),
@@ -226,7 +234,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const pendingDesign=!experiment.experiment_design?.confirmed
  const qcGroups=groupQualityFlags(qcFlags)
  const openSplits=plateChecks.splits.filter(split=>!split.confirmed)
- const status=dashboardStatus({staleCount,resultCount:candidates.length,qcFindings:qcGroups.filter(group=>group.unresolved>0).length,nameChecks:Object.keys(experiment.name_checks??{}).length,designConfirmed:!pendingDesign,draftDirty,confounded,mixedRoles,replicates:openSplits.length?readingSummary(openSplits):undefined,sharedNames:plateChecks.suggestions.length,numbered:plateChecks.layouts.length>0,layout:{blocking:(experiment.layout_checks??[]).filter(check=>check.blocking).length,unnamedWells:(experiment.layout_checks??[]).filter(check=>check.kind==='unnamed_wells').reduce((n,check)=>n+check.wells.length,0)}})
+ const status=dashboardStatus({staleCount,resultCount:candidates.length,qcFindings:qcGroups.filter(group=>group.unresolved>0).length,nameChecks:Object.keys(experiment.name_checks??{}).length,designConfirmed:!pendingDesign,draftDirty,confounded,mixedRoles,replicates:openSplits.length?readingSummary(openSplits):undefined,sharedNames:plateChecks.suggestions.length,numbered:plateChecks.layouts.length>0,layout:{blocking:(experiment.layout_checks??[]).filter(check=>check.blocking).length,unnamedWells:(experiment.layout_checks??[]).filter(check=>check.kind==='unnamed_wells').reduce((n,check)=>n+check.wells.length,0),read:reading.length>0}})
  const checkEntries:CheckEntries={...plateCheckEntries(plateChecks),
   layout:{actions:[{label:'Set up plate layout',onClick:onLayout}]},
   stale:{actions:[{label:rebuilding?'Recalculating…':'Recalculate results',onClick:()=>void rebuild(),disabled:rebuilding||!allResults.length}]},
@@ -237,11 +245,11 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const resetFilters=()=>{setRunFilter('all');setSeriesFilter('all');setTimeFilter('all');setChosenAssays(null);setCellContext('');setConditionFocus(null);setCellLines(null);setConfluencies(null)}
  const clearFocus=()=>{setConditionFocus(null);setCellContext('')}
  const factorGroups:FactorGroup[]=[{label:'Cell line',options:cellLineOptions,value:cellLines,set:setCellLines},{label:'Confluency',options:confluencyOptions,value:confluencies,set:setConfluencies}].filter(group=>group.options.length>1).map(group=>({...group,set:update=>{group.set(update);clearFocus()}}))
- const sampleCount=new Set(visible.map(r=>sampleKey(r.run_id,r.sample))).size
+ const sampleCount=new Set(visible.filter(r=>r.sample!==UNASSIGNED).map(r=>sampleKey(r.run_id,r.sample))).size
 
  const hasFilters=runFilter!=='all'||effectiveSeries!=='all'||effectiveTime!=='all'||cellLines!==null||confluencies!==null||chosenAssays!==null||conditionFocus!==null
 
- const figureOptions=<section className="figure-options"><h4>Figure &amp; export</h4><div className="figure-settings-grid"><label>Figure style<select aria-label="Figure style" value={presentation.figureTheme} onChange={e=>{const value=e.target.value as Presentation['figureTheme'];setPresentation(current=>({...current,figureTheme:value}))}}>{FIGURE_THEMES.map(name=><option key={name} value={name}>{figureTheme(name).label}{name==='journal'?' · closed axes':' · light gridlines'}</option>)}</select></label><label>Publication width<select aria-label="Publication width" value={preset} onChange={e=>setPreset(e.target.value as 'single'|'double')}><option value="single">Single column · 85 mm · ≥8 pt</option><option value="double">Double column · 180 mm · ≥8 pt</option></select></label><label className="inline-check"><input type="checkbox" checked={showExcluded} onChange={e=>setShowExcluded(e.target.checked)}/>Show left-out wells as crosses</label><button className="quiet-button" onClick={()=>window.print()}>Print current view / Save PDF</button></div></section>
+ const figureOptions=<section className="figure-options"><h4>Figure &amp; export</h4><div className="figure-settings-grid"><label>Figure style<select aria-label="Figure style" value={presentation.figureTheme} onChange={e=>{const value=e.target.value as Presentation['figureTheme'];setPresentation(current=>({...current,figureTheme:value}))}}>{FIGURE_THEMES.map(name=><option key={name} value={name}>{figureTheme(name).label} · {figureTheme(name).detail}</option>)}</select></label><label>Publication width<select aria-label="Publication width" value={preset} onChange={e=>setPreset(e.target.value as 'single'|'double')}>{(['single','double'] as const).map(name=>{const {format}=figureTheme(presentation.figureTheme);return <option key={name} value={name}>{name==='single'?'Single column':'Double column'} · {format[name]} mm · ≥{format.pt} pt</option>})}</select></label><label className="inline-check"><input type="checkbox" checked={showExcluded} onChange={e=>setShowExcluded(e.target.checked)}/>Show left-out wells as crosses</label><label className="inline-check"><input type="checkbox" checked={presentation.exportNotes} onChange={e=>{const exportNotes=e.target.checked;setPresentation(current=>({...current,exportNotes}))}}/>Notes under exported figures</label><button className="quiet-button" onClick={()=>window.print()}>Print current view / Save PDF</button></div>{figureTheme(presentation.figureTheme).journal&&<p>Widths and text size of {figureTheme(presentation.figureTheme).journal}. Journals change these: check the author guide before you submit.</p>}</section>
  const appearance=<FigureAppearance open={appearanceOpen} onToggle={setAppearanceOpen} presentation={presentation} onChange={setPresentation} series={colorDomain} labelFor={displayLabel} storageNotice={storageNotice} onUndo={undoPresentation} canUndo={canUndoPresentation} onResetOrder={()=>{setPreviousOrder(assays);setPresentation(current=>({...current,order:[]}));setLayoutStatus('Alphabetical plot order restored.')}}>
   {allGenes&&<section className="gene-layout-options"><h4>Gene grid</h4><div className="appearance-options"><label>Columns<select aria-label="Gene dashboard columns" value={geneColumns} onChange={e=>setGeneColumns(e.target.value)}><option value="auto">Automatic</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label><label className="inline-check"><input type="checkbox" checked={pinnedOnly} onChange={event=>setPinnedOnly(event.target.checked)}/>Pinned genes only</label><label className="inline-check"><input type="checkbox" checked={presentation.plotDefaults[sharedKind].axes.sharedY} onChange={e=>setSharedY(e.target.checked)}/>Same y-axis for all genes</label>{previousOrder&&<button className="quiet-button" onClick={()=>{setPresentation(current=>({...current,order:previousOrder}));setPreviousOrder(null);setLayoutStatus('Previous plot order restored.')}}>Undo reorder</button>}</div></section>}
   {figureOptions}
@@ -283,7 +291,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  </div>
 
  const stabilityView=<>
-  <StabilityView title={experiment.name} records={scope} measured={measured} genes={stabilityGenes} included={usableWell} groupOf={r=>analysisGroup(metadata(r))}
+  <StabilityView title={experiment.name} records={scope} measured={measured} unnamed={unnamedGenes} reading={reading.length>0} onLayout={onLayout} genes={stabilityGenes} included={usableWell} groupOf={r=>analysisGroup(metadata(r))}
    presentation={presentation} onGenes={onStabilityGenes} renderCt={assay=>rawFigure(assay)}/>
  </>
 

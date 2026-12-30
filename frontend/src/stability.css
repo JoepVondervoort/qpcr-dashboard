@@ -49,3 +49,8 @@
 @media (max-width:640px) {
   .stability-tooltip { transform:translate(-50%,12px); }
 }
+.stability-reading { margin:0; padding:10px 14px; border:1px solid color-mix(in srgb,var(--warn) 30%,var(--surface)); border-radius:var(--radius); background:var(--warn-soft); color:var(--ink); max-width:none; }
+.stability-card .figure-notes { margin-top:6px; font-size:var(--text-xs); }
+.stability-actions { align-items:center; }
+.stability-actions .helper-text { margin:0; }
+.stability-actions .helper-text:empty { display:none; }

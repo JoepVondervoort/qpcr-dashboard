@@ -61,6 +61,60 @@ def check_linked_plate(page, detail):
     page.get_by_role('button', name='Show all genes', exact=True).click()
 
 
+def open_unnamed(page, base, project, folder, name, wells):
+    """Import a stability plate without sample names; wells = {(row, gene): number of wells}. Returns its API address."""
+    book, path = Workbook(), folder / f'{name} housekeeping genes stability.xlsx'  # the name makes the workbench ask if this is a stability experiment
+    book.active.append(['Well Position', 'Sample Name', 'Target Name', 'CT'])
+    for (row, assay), count in wells.items():
+        for column in range(1, count + 1):
+            book.active.append([f'{row}{column}', None, assay, 20 + ((column + 1) // 2 * 7 % 5) / 2 + (column % 2) / 20])
+    book.active.title = 'Results'
+    book.save(path)
+    upload = {'name': path.name, 'mimeType': 'application/octet-stream', 'buffer': path.read_bytes()}
+    response = page.request.post(f'{base}/api/projects/{project}/upload', multipart={'name': name, 'file': upload})
+    assert response.ok, response.text()
+    address = f"{base}/api/projects/{project}/experiments/{response.json()['id']}"
+    # A clear pattern is numbered on import. Undone, the experiment is like one from before the numbering existed.
+    if any(record['sample'] != 'Unassigned sample' for record in page.request.get(address).json()['raw_records']):
+        undone = page.request.delete(f'{address}/number-samples')
+        assert undone.ok, undone.text()
+    page.goto(base)
+    page.get_by_role('button', name=re.compile(name)).last.click()
+    page.get_by_role('button', name=re.compile('^Yes')).first.click()
+    return address
+
+
+def check_read_stability(page, base, project, folder):
+    """A clear plate pattern gives the stability figures at once, says so, and saves nothing."""
+    address = open_unnamed(page, base, project, folder, 'Clear pattern', {('A', 'GAPDH'): 12, ('C', 'RPL32'): 12, ('E', 'ACTB'): 12})
+    page.get_by_role('button', name='Overview', exact=True).click()
+    expect(page.locator('.stability-reading')).to_contain_text('Based on sample numbers read from the plate')
+    spread = page.locator('.stability-card').filter(has_text='Ct of each gene across samples')
+    expect(spread.locator('svg').first.locator('[data-sample]')).to_have_count(3 * 6)
+    expect(page.get_by_role('img', name=re.compile('^geNorm M')).first).to_be_visible()
+    expect(page.get_by_role('img', name=re.compile('^Pairwise variation')).first).to_be_visible()
+    expect(spread.locator('.figure-legend-text')).to_contain_text('n = 6 samples')
+    with page.expect_download() as waiting:
+        spread.get_by_role('button', name='Download Ct per gene SVG', exact=True).click()
+    assert '<svg' in Path(waiting.value.path()).read_text()
+    assert {record['sample'] for record in page.request.get(address).json()['raw_records']} == {'Unassigned sample'}
+
+
+def check_unnamed_stability(page, base, project, folder):
+    """Without a clear pattern the experiment still shows its wells, without claiming a culture, a mean, an n or a ranking."""
+    open_unnamed(page, base, project, folder, 'Unnamed wells', {('A', 'GAPDH'): 6, ('C', 'RPL32'): 9})
+    page.get_by_role('button', name='All genes', exact=True).click()
+    figures = page.locator('.figure-card')
+    expect(figures).to_have_count(2)
+    for figure in figures.all():
+        expect(figure.locator('svg').first).to_contain_text(re.compile('[69] wells'))
+        expect(figure.locator('[data-culture]')).to_have_count(0)
+    page.get_by_role('button', name='Overview', exact=True).click()
+    expect(page.locator('.stability-summary')).to_contain_text('The wells have no sample names yet')
+    expect(page.get_by_role('img', name=re.compile('^geNorm M'))).to_have_count(0)
+    expect(page.locator('.figure-card')).to_have_count(2)
+
+
 def check_own_dose(page):
     """A dose corrected for one culture shows at that culture, and does not pass for the dose of its whole condition."""
     page.get_by_text('Individual samples & optional fields', exact=True).click()
@@ -259,9 +313,11 @@ def main():
                 screenshot('-mobile-samples')
                 page.set_viewport_size({'width':1440,'height':1100})
                 check_culture_view(page)
+                check_unnamed_stability(page, base, project['id'], scratch)
+                check_read_stability(page, base, project['id'], scratch)
                 assert not errors, errors
                 browser.close()
-                print('Browser passed: cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
+                print('Browser passed: stability figures from the plate pattern or per well when it is unclear, cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
         finally:
             server.terminate()
             server.wait(timeout=15)

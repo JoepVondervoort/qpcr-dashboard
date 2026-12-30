@@ -40,10 +40,19 @@ test('the text says when error bars are missing, and why',()=>{
 
 test('raw Ct, wells without a name and cautions each get their own words',()=>{
  const ct=figureLegend({...base,kind:'ct',scale:'linear'})
- assert.match(ct,/^SCN1A\. Raw Ct, not normalized; a lower Ct means more template\./);assert.match(ct,/small dots/);assert.doesNotMatch(ct,/ΔΔCt|Dashed line|geometric/)
+ assert.match(ct,/^SCN1A\. Raw Ct, not normalized; a lower Ct means more template\./);assert.doesNotMatch(ct,/ΔΔCt|Dashed line|geometric/)
  const wells=figureLegend({...base,kind:'ct',wells:12})
  assert.match(wells,/Each dot is one qPCR well \(12 wells\)/);assert.doesNotMatch(wells,/culture|n = /)
  assert.match(figureLegend({...base,cautions:['QC findings still need review']}),/\[Check before use: QC findings still need review\.\]$/)
+})
+
+test('the legend of a Ct figure says what a dot is in the chosen view, and n stays the number of cultures',()=>{
+ const of=dots=>figureLegend({...base,kind:'ct',scale:'linear',dots,cultureWells:[4,4,4]})
+ assert.match(of('cultures'),/Each dot is one culture \(biological replicate\), the mean of its 4 qPCR wells\./);assert.doesNotMatch(of('cultures'),/small dot/)
+ assert.match(of('both'),/Each large dot is one culture \(biological replicate\), the mean of its 4 qPCR wells, which are the small dots\./)
+ assert.match(of('wells'),/Each dot is one qPCR well \(technical replicate\), 4 per culture\. Horizontal lines: mean of the cultures, each counted once as the mean of its wells\. Error bars: SD of the cultures\./)
+ for(const dots of ['cultures','wells','both'])assert.match(of(dots),/n = 3 cultures per condition\./)
+ assert.match(figureLegend({...base,kind:'ct',dots:'wells',cultureWells:[1,1]}),/Each dot is one culture \(biological replicate\), measured in one qPCR well\./)
 })
 
 test('different controls are listed, and tests are explained',()=>{

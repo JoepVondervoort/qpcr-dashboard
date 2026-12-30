@@ -77,3 +77,9 @@ test('error bars are automatic unless chosen otherwise',async()=>{
  const wide=automaticYRange(two,'expression','log2',[],{errorBars:'always',spread:'sd'}),tight=automaticYRange(two,'expression','log2',[],{errorBars:'auto',spread:'sd'})
  assert.ok(wide[1]>tight[1]&&wide[0]<tight[0],'an axis makes no room for error bars that are not drawn')
 })
+
+test('what a dot of a Ct figure shows is remembered; anything unknown becomes the culture mean',()=>{
+ assert.equal(defaultPresentation().ctDots,'cultures')
+ for(const ctDots of ['cultures','wells','both'])assert.equal(readPresentation({ctDots}).ctDots,ctDots)
+ for(const ctDots of [undefined,'dots',7,'toString'])assert.equal(readPresentation({ctDots}).ctDots,'cultures')
+})

@@ -314,6 +314,74 @@ def check_excel(page, plate: Path, scratch: Path) -> None:
     assert fold_column(page.locator('.history-table').get_by_role('button', name='Excel'), 'history.xlsx') == current
 
 
+def assert_on_axis(dots: dict[str, float], expected: dict[str, float]) -> None:
+    """The heights of the dots follow the expected Ct values: the outer two set the scale, all others must agree with it."""
+    assert set(dots) == set(expected), (len(dots), len(expected))
+    low, high = min(expected, key=expected.__getitem__), max(expected, key=expected.__getitem__)
+    cycles = (expected[high] - expected[low]) / (dots[high] - dots[low])
+    for name, y in dots.items():
+        assert math.isclose(expected[low] + (y - dots[low]) * cycles, expected[name], abs_tol=1e-6), (name, expected[name])
+
+
+def check_ct_dots(page, plate: Path, shot) -> None:
+    """A Ct figure says what one dot is, and shows culture means, single qPCR wells or both, straight from the file."""
+    with plate.open(newline='') as handle:
+        rows = [row for row in csv.DictReader(handle) if row['Target Name'] == 'LUC']
+    wells = {row['Well']: float(row['CT']) for row in rows}
+    # Four neighbouring wells are one culture, three cultures side by side.
+    cultures = {}
+    for row in rows:
+        cultures.setdefault(f"{row['Sample Name']}.{(int(row['Well'][1:]) - 1) % 6 // 2 + 1}", []).append(float(row['CT']))
+    means = {name: mean(values) for name, values in cultures.items()}
+    page.get_by_role('button', name='Raw Ct', exact=True).click()
+    choice, header = page.get_by_role('group', name='What the dots of Ct figures show'), page.locator('.figure-grid-header .grid-dots')
+    chart = page.get_by_role('img', name='LUC · raw Ct values', exact=True)
+    heights = """(nodes,key)=>nodes.map(node=>[key==='well'?node.querySelector('title').textContent.match(/qPCR well (\\w+)/)[1]:node.dataset.culture,
+        Number((key==='well'?node:node.querySelector('circle')).getAttribute('cy'))])"""
+    culture_dots, well_dots = chart.locator('[data-culture]'), chart.locator('[data-qpcr-well="true"]')
+    # The choice between bars and dots is about fold changes only.
+    expect(page.get_by_role('button', name='Bars', exact=True)).to_have_count(0)
+    expect(choice.get_by_role('button', name='Culture means', exact=True)).to_have_attribute('aria-pressed', 'true')
+    expect(header).to_contain_text('Each dot is one cell culture: the mean Ct of its 4 qPCR wells.')
+    expect(chart.locator('[data-axis-title]')).to_have_text('Mean Ct per culture')
+    expect(chart.locator('[data-qpcr-well]')).to_have_count(0)
+    assert_on_axis(dict(culture_dots.evaluate_all(heights, 'culture')), means)
+    line = chart.locator('[data-mean-line]').evaluate_all('lines=>lines.map(line=>line.getAttribute("y1"))')
+    shot('ct-cultures')
+
+    choice.get_by_role('button', name='qPCR wells', exact=True).click()
+    expect(header).to_contain_text('Each dot is one qPCR well, 4 per cell culture. Line: mean of the cultures ± SD (from 3 cultures). n counts cultures, not wells.')
+    expect(chart.locator('[data-axis-title]')).to_have_text('Ct per qPCR well')
+    expect(culture_dots).to_have_count(0)
+    assert_on_axis(dict(well_dots.evaluate_all(heights, 'well')), wells)
+    # The mean and n are about cultures, whatever the dots show.
+    assert chart.locator('[data-mean-line]').evaluate_all('lines=>lines.map(line=>line.getAttribute("y1"))') == line
+    assert chart.locator('[data-condition-n]').all_text_contents() == ['3'] * 8
+    shot('ct-wells')
+
+    choice.get_by_role('button', name='Both', exact=True).click()
+    expect(header).to_contain_text('Each large dot is one cell culture: the mean Ct of its 4 qPCR wells. Each small dot is one of those wells.')
+    expect(culture_dots).to_have_count(24)
+    expect(chart.locator('[data-qpcr-well="small"]')).to_have_count(96)
+    shot('ct-both')
+
+    # The choice holds for every Ct figure, and each of them says it.
+    choice.get_by_role('button', name='qPCR wells', exact=True).click()
+    page.get_by_role('button', name='Overview', exact=True).click()
+    page.get_by_role('button', name='Target Ct', exact=True).click()
+    inspector = page.locator('.assay-inspector')
+    expect(inspector.locator('.compact-figure-key')).to_contain_text('Each dot is one qPCR well, 4 per cell culture · line: mean ± SD of the cultures')
+    expect(inspector.locator('.figure-legend-text')).to_contain_text('Each dot is one qPCR well (technical replicate), 4 per culture.')
+    shot('target-ct-wells')
+    page.get_by_role('button', name='Reference Ct', exact=True).click()
+    expect(inspector.locator('.compact-figure-key').first).to_contain_text('Each dot is one qPCR well')
+    page.get_by_role('group', name='What the dots of Ct figures show').get_by_role('button', name='Culture means', exact=True).click()
+    expect(inspector.locator('.compact-figure-key').first).to_contain_text('Each dot is one cell culture: the mean Ct of its 4 qPCR wells')
+    shot('reference-ct')
+    page.get_by_role('button', name='Expression', exact=True).first.click()
+    expect(inspector.locator('.compact-figure-key')).to_contain_text('Each dot is the fold change of one cell culture')
+
+
 def start_server(scratch: Path) -> tuple[subprocess.Popen, str]:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -453,6 +521,7 @@ def check(page, base: str, plate: Path, scratch: Path, shots: Path | None) -> No
     check_publication(page, shot)
     check_confirmation(page, path, plate, result, shot)
     check_all_genes(page, shot)
+    check_ct_dots(page, plate, shot)
     check_excel(page, plate, scratch)
     shot('history')
     check_other_answer(page, path, plate, shot)
@@ -480,7 +549,7 @@ def main() -> None:
                 check(page, base, plate, scratch, args.screenshots)
                 assert not errors, json.dumps(errors)
                 browser.close()
-            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; p-values after one confirmation, equal to SciPy for both tests, as numbers or stars, and gone after another split; n = 3 cultures; every culture a dot; SD and SEM up and down on bars, a legend to copy and a journal width; the calculation shown and the Excel download equal the file; 390 px wide.')
+            print('Browser passed: replicate split on import, changed, undone and confirmed; own control per condition without a dose; p-values after one confirmation, equal to SciPy for both tests, as numbers or stars, and gone after another split; n = 3 cultures; every culture a dot; SD and SEM up and down on bars, a legend to copy and a journal width; Ct dots as culture means, qPCR wells or both, equal to the file and named beside the figure; the calculation shown and the Excel download equal the file; 390 px wide.')
         finally:
             server.terminate()
             server.wait(timeout=15)

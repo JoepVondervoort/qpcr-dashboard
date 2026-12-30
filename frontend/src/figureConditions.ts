@@ -74,7 +74,7 @@ export function controlPairs(observations:Observation[]):string[] {
  return unique(comparisonOrder(pairs).map(pair=>`${pair.label} vs ${pair.control}`))
 }
 
-export const axisTitle=(kind:'ct'|'expression',observations:Observation[],log:boolean)=>kind==='ct'?'Ct (cycles)':`Fold change vs ${axisControl(observations)}${log?' (log₂ scale)':''}`
+export const axisTitle=(observations:Observation[],log:boolean)=>`Fold change vs ${axisControl(observations)}${log?' (log₂ scale)':''}`
 
 /** Under a condition: its number of cultures (per run when they differ) and what it is compared with. */
 export function conditionNotes(category:Compared&{roles?:Role[]},counts:number[],{several,full}:{several:boolean;full:boolean}):string[] {

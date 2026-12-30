@@ -132,6 +132,16 @@
 .figure-readout .readout-group { padding-top:8px; color:var(--ink); font-weight:600; }
 .figure-readout tbody:first-child .readout-group { padding-top:0; }
 .readout-shared { margin:0 0 8px; color:var(--muted); font-size:var(--text-xs); }
-.grid-shared { margin:0; color:var(--muted); font-size:var(--text-sm); }
+.grid-shared { flex-basis:100%; margin:0; color:var(--muted); font-size:var(--text-sm); }
 .grid-shared strong { color:var(--ink); font-weight:500; }
 .figure-legend-text { max-width:90ch; color:var(--ink-soft); user-select:all; }
+
+/* What a dot is: the choice, and the line that says it above a grid of figures. */
+.ct-dots-choice { display:inline-flex; align-items:center; gap:8px; color:var(--ink-soft); font-size:var(--text-sm); white-space:nowrap; }
+.figure-actions .ct-dots-choice { margin:0 4px 0 8px; }
+.all-genes-controls .ct-dots-choice { color:var(--muted); font-size:var(--text-xs); }
+.ct-dots-bar { display:flex; margin:0 0 12px; }
+.grid-dots { flex:1 1 320px; margin:0; color:var(--ink); font-size:var(--text-sm); line-height:1.5; }
+.dot-sizes { display:inline-flex; align-items:center; gap:3px; margin-right:7px; vertical-align:1px; }
+.dot-sizes i { width:9px; height:9px; border-radius:50%; background:var(--ink-soft); }
+.dot-sizes i[data-small] { width:5px; height:5px; }

@@ -12,7 +12,7 @@ import {stabilityLegends} from './stabilityLegend'
 import {GENORM_HETEROGENEOUS,GENORM_HOMOGENEOUS,PAIRWISE_CUTOFF,SD_CUTOFF,sampleCts,spreadNote,stabilityAnalysis,stabilityCsv,stabilitySummary,wellCts,type GeneStability} from './stability'
 
 type Props={title:string;records:RawRecord[];measured:string[];genes:string[];/** The sample numbers in records are read from the plate and not saved yet. */reading:boolean;/** Genes measured only in wells without a sample name. */unnamed:string[];onLayout:()=>void;included:(record:RawRecord)=>boolean;groupOf:(record:RawRecord)=>string
- presentation:Presentation;onGenes:(genes:string[])=>Promise<void>;renderCt:(assay:string)=>ReactNode}
+ presentation:Presentation;onGenes:(genes:string[])=>Promise<void>;renderCt:(assay:string)=>ReactNode;/** What the dots of the Ct figures show. */ctDotsChoice:ReactNode}
 
 const UNASSIGNED=['Unassigned sample','Unassigned assay']
 const cycles=(value:number|null,digits=2)=>value==null?'—':value.toFixed(digits)
@@ -34,7 +34,7 @@ function UnnamedWells({title,records,included,presentation,genes,onLayout,render
  return <><div className="stability-summary" role="note"><p>The wells have no sample names yet, so you can see how much each gene varies, but not which genes are the most stable. The ranking compares the genes within each sample, so the workbench must know which wells hold the same sample.</p>
    <p><button type="button" className="text-button" onClick={onLayout}>Name the samples under Plate layout</button> to add the ranking and the number of reference genes you need.</p></div>
   {shown.length>0&&<figure className="stability-card" ref={frameRef}>
-   <figcaption><strong>Ct of each gene, every well</strong><span>Line: median; band: middle half of the wells. The SD also contains the variation between wells of one sample.</span></figcaption>
+   <figcaption><strong>Ct of each gene, every well</strong><span>Each dot is one qPCR well. Line: median; band: middle half of the wells. The SD also contains the variation between wells of one sample.</span></figcaption>
    {draw((frameWidth??720)-2)}<StabilityExport name={`${fileStem(title)}-ct-spread`} label="Ct per gene" legend={legend} theme={theme} draw={draw}/>
   </figure>}
   <h4 className="stability-subheading">Ct per gene</h4>
@@ -42,7 +42,7 @@ function UnnamedWells({title,records,included,presentation,genes,onLayout,render
 }
 
 /** A reference-gene stability experiment: raw Ct per gene and condition, a geNorm ranking and how many genes to use. */
-export function StabilityView({title,records,measured,genes,reading,unnamed,onLayout,included,groupOf,presentation,onGenes,renderCt}:Props) {
+export function StabilityView({title,records,measured,genes,reading,unnamed,onLayout,included,groupOf,presentation,onGenes,renderCt,ctDotsChoice}:Props) {
  const [pending,setPending]=useState<string[]|null>(null),[status,setStatus]=useState('')
  const [frameRef,frameWidth]=useElementWidth<HTMLDivElement>()
  const theme=figureTheme(presentation.figureTheme)
@@ -77,7 +77,7 @@ export function StabilityView({title,records,measured,genes,reading,unnamed,onLa
  const listed=[...result.complete,...result.incomplete].sort((a,b)=>byName(a.group,b.group)||byName(a.sample,b.sample))
 
  const heading=<div className="section-heading"><div><p className="eyebrow">Reference-gene stability</p><h3 id="stability-heading">Which genes stay stable across your samples?</h3>
-  <p className="stability-lede">Raw Ct only: no target gene, control or fold change.{unnamed.length?'':' Each dot is one sample, the mean of its qPCR wells.'}</p></div></div>
+  <p className="stability-lede">Raw Ct only: no target gene, control or fold change.</p></div></div>
  if(unnamed.length)return <section className="stability-view" aria-labelledby="stability-heading">{heading}<UnnamedWells title={title} records={records} included={included} presentation={presentation} genes={unnamed} onLayout={onLayout} renderCt={renderCt}/></section>
  return <section className="stability-view" aria-labelledby="stability-heading">
   {heading}
@@ -94,7 +94,7 @@ export function StabilityView({title,records,measured,genes,reading,unnamed,onLa
   </div>
 
   {compared.length>0&&samples.length>0&&<figure className="stability-card" ref={frameRef}>
-   <figcaption><strong>Ct of each gene across samples</strong><span>Line: median; band: middle half of the samples. Hover a dot to follow that sample through every gene: a sample that is high everywhere had less RNA, not unstable genes.</span></figcaption>
+   <figcaption><strong>Ct of each gene across samples</strong><span>Each dot is one sample: the mean Ct of its qPCR wells. Line: median; band: middle half of the samples. Hover a dot to follow that sample through every gene: a sample that is high everywhere had less RNA, not unstable genes.</span></figcaption>
    {!colored&&<p className="helper-text">{groups.length} conditions are more than the palette has colors, so points are not colored. Hover a point to see its condition.</p>}
    {spread((frameWidth??720)-2)}
    <StabilityExport name={`${stem}-ct-spread`} label="Ct per gene" legend={legends.spread} theme={theme} draw={spread}><button className="quiet-button" onClick={()=>saveTable('samples','ct-per-sample')}>Ct per sample (CSV)</button></StabilityExport>
@@ -130,7 +130,8 @@ export function StabilityView({title,records,measured,genes,reading,unnamed,onLa
    <p>A shift that every gene shares is usually RNA input, not instability. The “shift vs most stable genes” column removes it by subtracting each sample's mean Ct of the two most stable genes (for those two, the other one), which is closer to what a reference gene must not do.</p>
   </details>
 
-  <h4 className="stability-subheading">{groups.length>1?'Ct per condition':'Ct per gene, with every qPCR well'}</h4>
+  <h4 className="stability-subheading">{groups.length>1?'Ct per condition':'Ct per gene'}</h4>
+  {ctDotsChoice&&<div className="ct-dots-bar">{ctDotsChoice}</div>}
   <div className="figure-grid stability-ct-grid">{compared.map(gene=><div key={gene}>{renderCt(gene)}</div>)}</div>
   {others.length>0&&<details className="stability-others"><summary>Other genes on the plate · {others.join(', ')}</summary><div className="figure-grid stability-ct-grid">{others.map(gene=><div key={gene}>{renderCt(gene)}</div>)}</div></details>}
  </section>

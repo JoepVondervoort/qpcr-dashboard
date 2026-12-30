@@ -496,7 +496,8 @@ experiment.
   the shift between condition means, the same shift relative to the most stable genes,
   and geNorm M. **Ct per sample (table)** lists every sample's values.
 - **Ct per condition** (or **Ct per gene** when there is one group): the usual Ct figure for
-  every compared gene, with export.
+  every compared gene, with export. **Dots show** switches these between culture means and single
+  qPCR wells (section 9).
   Other genes on the plate are listed below them.
 
 **Calculations.** Omitted, excluded and undetermined wells are left out of a sample's
@@ -635,8 +636,8 @@ exactly, the panel says so.
   These preferences are stored per experiment in your browser and do not affect the
   data or saved analyses.
 - **Same y-axis for all genes** gives every panel one shared range. The number of columns is
-  under **View options**. One legend above the grid describes all panels, and its **Reading
-  guide** lists which control each condition is compared with.
+  under **View options**. The line above the grid says what one dot is, and under **Raw Ct** you
+  choose it with **Dots show** (section 9). The **Reading guide** beside it lists which control each condition is compared with.
 
 **Figure builder** (next to **Explore** on the Overview) combines the expression, target Ct
 and reference Ct figures of the selected genes in one report to print or save as PDF.
@@ -721,9 +722,28 @@ course get no mark either; the table says so.
 
 ## 9. Figures
 
-**Marks.** Every culture is one dot, in every figure and also on top of bars. A horizontal line
-(or the bar) shows the mean of the condition. Raw Ct figures also show the qPCR wells as small
-faint dots. Among conditions without time points, controls are grey.
+**What one dot is** always stands with the figure: above the panels of **All genes** and the
+**Figure builder**, and under every single figure. In fold-change figures each dot is one culture,
+also on top of bars. In raw Ct figures you choose with **Dots show**:
+
+| Dots show | One dot is | Y-axis |
+| --- | --- | --- |
+| **Culture means** (default) | one culture: the mean Ct of its qPCR wells | Mean Ct per culture |
+| **qPCR wells** | one qPCR well: a Ct as it was measured | Ct per qPCR well |
+| **Both** | large: one culture; small and faint: its qPCR wells | Ct |
+
+The line beside it also says how many wells each culture has, such as *the mean Ct of its 4 qPCR
+wells*. A much larger number than you pipetted means that the wells are not yet divided into
+cultures. Hover a dot to see its sample, Ct and, for a well, its position on the plate.
+
+The choice counts for all Ct figures of the experiment, is remembered, and is named in the legend
+text and the exported files. It changes only what you see. The line, the error bars and *n* always
+count each culture once, because the qPCR wells of one culture are repeats of the same measurement.
+With one well per culture there is nothing to choose. Wells without a sample name, and technical
+controls, are always shown per well.
+
+**Other marks.** A horizontal line (or the bar) shows the mean of the condition. A red cross is a
+well that was left out. Among conditions without time points, controls are grey.
 
 **Dots or Bars** above the figure sets how the mean is drawn, in every fold-change figure of the
 experiment. The choice is remembered. On the log₂ axis bars start at 1×, because 1× means no change; on a
@@ -872,7 +892,8 @@ Each figure has an **Export** menu with:
   physical-resolution metadata;
 - **Copy legend text**: a text to paste under the figure and edit, with what the dots, line
   and error bars are, the control, the reference genes and n. The same text is under **Notes**;
-- the plotted data as CSV, with a `visible_under_axis_limits` column; and
+- the plotted data as CSV, with a `visible_under_axis_limits` column. For raw Ct it has one row per
+  qPCR well, with the mean of its culture in `culture_mean_ct`; and
 - the methods and provenance as JSON.
 
 Choose the width under **View options → Publication width**; the sizes depend on the **Figure

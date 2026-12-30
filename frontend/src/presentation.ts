@@ -1,6 +1,7 @@
 import {cleanAxes,cleanStyle,defaultPlotOptions,type PlotOptions,type PlotOverride} from './plotOptions'
 import {FIGURE_THEMES,type FigureThemeName} from './figureTheme'
 import {SIGNIFICANCE_CHOICES,type Significance} from './significance'
+import {CT_DOTS,type CtDots} from './ctDots'
 /**
  * Checked in this order with a palette validator: every pair of the first five differs clearly for normal vision and for
  * red-green color blindness, and each color has at least 3:1 contrast on white. Check again after changing one.
@@ -12,8 +13,8 @@ export const palettes = {
 } as const
 /** Raised when a default changes, so that settings stored with the old default follow the new one. */
 const LOOK=2
-export type Presentation={/** Which defaults these settings were saved with. */look:number;/** Fold changes as bars instead of dots with a line. */bars:boolean;/** Notes under exported figures; without them the file holds the figure only. */exportNotes:boolean;figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];/** How p-values are written in the figures. */significance:Significance;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
-export const defaultPresentation=():Presentation=>({look:LOOK,bars:false,exportNotes:false,figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],significance:'p',plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
+export type Presentation={/** Which defaults these settings were saved with. */look:number;/** Fold changes as bars instead of dots with a line. */bars:boolean;/** What one dot of a Ct figure is. */ctDots:CtDots;/** Notes under exported figures; without them the file holds the figure only. */exportNotes:boolean;figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];/** How p-values are written in the figures. */significance:Significance;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
+export const defaultPresentation=():Presentation=>({look:LOOK,bars:false,ctDots:'cultures',exportNotes:false,figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],significance:'p',plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
 export function readPresentation(value:unknown):Presentation {
  const base=defaultPresentation()
  if(!value||typeof value!=='object')return base
@@ -24,6 +25,7 @@ export function readPresentation(value:unknown):Presentation {
  const names=(value:unknown)=>Array.isArray(value)?[...new Set(value.filter((v):v is string=>typeof v==='string'))]:[]
  base.order=names(input.order);base.favorites=names(input.favorites)
  if(typeof input.bars==='boolean')base.bars=input.bars
+ if(typeof input.ctDots==='string'&&Object.hasOwn(CT_DOTS,input.ctDots))base.ctDots=input.ctDots
  if(typeof input.exportNotes==='boolean')base.exportNotes=input.exportNotes
  // Dots were hollow by default before: that was never a choice, so it follows the new default.
  const styleOf=(style:unknown)=>cleanStyle(input.look===LOOK||!style||typeof style!=='object'?style:{...style,pointFilled:true})

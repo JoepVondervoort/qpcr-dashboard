@@ -51,9 +51,8 @@ test('when the axis says "own control", every condition can still be traced to i
 
 test('the y axis says what it shows, against what, and on which scale',()=>{
  const points=[point('a',meta('CMV + DOX'),named('CMV - DOX'))]
- assert.equal(axisTitle('expression',points,true),'Fold change vs CMV - DOX (log₂ scale)')
- assert.equal(axisTitle('expression',points,false),'Fold change vs CMV - DOX')
- assert.equal(axisTitle('ct',points,false),'Ct (cycles)')
+ assert.equal(axisTitle(points,true),'Fold change vs CMV - DOX (log₂ scale)')
+ assert.equal(axisTitle(points,false),'Fold change vs CMV - DOX')
 })
 
 test('each condition shows its number of cultures and its control',()=>{

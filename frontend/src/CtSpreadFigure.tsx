@@ -53,7 +53,7 @@ export function CtSpreadFigure({samples,genes,groups,colorOf,color,theme,width,w
    </g>)}
    <line x1={MARGIN.left} x2={MARGIN.left} y1={top} y2={bottom} stroke={theme.axis} strokeWidth={theme.axisWidth}/>
    <line x1={MARGIN.left} x2={W-MARGIN.right} y1={bottom} y2={bottom} stroke={theme.axis} strokeWidth={theme.axisWidth}/>
-   <text transform={`translate(${6+T.axisTitle} ${top+PLOT_HEIGHT/2}) rotate(-90)`} textAnchor="middle" fontSize={T.axisTitle} fill={theme.ink}>Ct (cycles)</text>
+   <text transform={`translate(${6+T.axisTitle} ${top+PLOT_HEIGHT/2}) rotate(-90)`} textAnchor="middle" fontSize={T.axisTitle} fill={theme.ink}>{wells?'Ct per qPCR well':'Mean Ct per sample'} (cycles)</text>
    {genes.map((gene,index)=>{
     const own=samples.flatMap(sample=>sample.ct[gene]??[]).sort((a,b)=>a-b),sd=sampleSD(own),x=center(index),half=room/2
     return <g key={gene} data-gene={gene} aria-hidden="true">

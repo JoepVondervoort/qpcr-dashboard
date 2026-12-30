@@ -2,6 +2,7 @@
 import re
 from collections.abc import Iterable
 from typing import Any, NamedTuple
+from .contexts import with_context
 from .concentrations import has_concentration, infer_concentration, with_concentration
 
 _NUMBER = r'(-?\d+(?:\.\d+)?)'
@@ -119,10 +120,12 @@ def suffix_replicates(names: Iterable[str]) -> dict[str, tuple[str, str, str]]:
 
 
 def analysis_group(metadata: dict[str, Any]) -> str:
+    """The condition a culture belongs to: every row of Check samples has its own."""
     condition = with_concentration(metadata['condition'].strip(), metadata.get('concentration_nm'))
     if metadata.get('timepoint') is None:
-        return condition
+        return with_context(condition, metadata)
+    # The time leaves the name before the cell line joins it: "D283" is a cell line, not day 283.
     time = find_time(condition)
-    base = (without_time(condition, time) if time else condition).strip(' _-·')
+    base = with_context((without_time(condition, time) if time else condition).strip(' _-·'), metadata)
     label = 'Hour' if metadata.get('time_unit') == 'hour' else 'Day'
     return f"{base or metadata['series']} · {label} {metadata['timepoint']:g}"

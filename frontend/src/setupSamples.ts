@@ -48,10 +48,10 @@ export function controlChoices(rows:SetupSample[],prefix:string):ControlChoice[]
  const choices=new Map<string,ControlChoice>()
  for(const row of rows.filter(row=>row.metadata.role!=='technical_control')){
   const m=row.metadata,label=treatmentLabel(m,prefix),time=m.timepoint==null?'':` · ${m.time_unit==='hour'?'Hour':'Day'} ${m.timepoint}`
-  const key=JSON.stringify([label,m.timepoint,m.time_unit,m.cell_line??'',m.confluency??''])
-  const choice=choices.get(key)
+  // One choice for all cell lines, as for all doses: each condition is then matched to the control of its own.
+  const key=JSON.stringify([label,m.timepoint,m.time_unit]),choice=choices.get(key)
   if(choice)choice.samples.push(row.name)
-  else choices.set(key,{key,label:label+time+(setupContext(m)?` · ${setupContext(m)}`:''),samples:[row.name]})
+  else choices.set(key,{key,label:label+time,samples:[row.name]})
  }
  return [...choices.values()]
 }

@@ -1,4 +1,4 @@
-import {analysisGroup,categoryLabel,sampleAnnotation,seriesLabel,type Observation} from './plotData'
+import {analysisGroup,categoryLabel,namedAnnotation,seriesLabel,type Observation} from './plotData'
 import {effectiveBaselines} from './resultNotes'
 import {OWN_CONTROL,comparisonOrder,controlTitle,type Compared} from './comparisonOrder'
 import type {AnalysisResult,SampleMetadata} from './types'
@@ -37,7 +37,7 @@ function describeControl(result:AnalysisResult,sample:string,names:string[]):Obs
  if(!names.length)return undefined
  // A condition stays the control when some of its cultures are left out of 1×.
  const group=result.sample_groups?.[sample],isControl=names.includes(sample)||Boolean(group)&&names.some(name=>result.sample_groups?.[name]===group)
- const metadata=(name:string)=>sampleAnnotation(result.sample_instances??result.sample_metadata,result.run_id,name)
+ const metadata=(name:string)=>namedAnnotation(result.sample_instances??result.sample_metadata,result.run_id,name)
  const controls=names.map(name=>controlName(metadata(name),metadata(sample)))
  return {name:unique(controls.map(control=>control.name)).join(' + '),label:unique(controls.map(control=>control.label)).join(' + '),isControl}
 }

@@ -12,7 +12,7 @@ import {QualityPanel} from './QualityPanel'
 import {OverviewHeatmap,type Availability} from './OverviewHeatmap'
 import {MIN_SPREAD_N,automaticYRange,colorGroups,type ColorBy,type ColorGroup,type PlotOptions} from './plotOptions'
 import {StatisticsResults} from './StatisticsPanel'
-import {analysisGroup,coherentAnalyses,observation,seriesLabel,sampleKey,sampleAnnotation,sampleFactors,type Observation} from './plotData'
+import {analysisGroup,coherentAnalyses,namedAnnotation,observation,seriesLabel,sampleKey,sampleAnnotation,sampleFactors,type Observation} from './plotData'
 import {StabilityView} from './StabilityView'
 import {defaultStabilityGenes} from './stability'
 import {StatusBanner,type CheckEntries} from './StatusBanner'
@@ -67,7 +67,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const allResults=[...(currentResult?[currentResult]:[]),...versions.map(v=>v.result)].filter(r=>Array.isArray(r.samples)).sort((a,b)=>(b.created_at??'').localeCompare(a.created_at??''))
  const candidates=snapshot?[snapshot]:coherentAnalyses(allResults)
  const runSettings=new Map<string,AnalysisResult>();for(const r of candidates)if(!runSettings.has(r.run_id))runSettings.set(r.run_id,r)
- const metadata=(r:Pick<RawRecord,'run_id'|'sample'>)=>sampleAnnotation(annotations,r.run_id,r.sample)
+ const metadata=(r:Pick<RawRecord,'run_id'|'sample'>)=>namedAnnotation(annotations,r.run_id,r.sample)
  const isTechnical=(r:RawRecord)=>metadata(r).role==='technical_control'
  const selectedRuns=runs.filter(r=>runFilter==='all'||r.id===runFilter)
  const inRun=(r:RawRecord)=>runFilter==='all'||r.run_id===runFilter
@@ -148,7 +148,7 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  }
  function normalizedPoints(assay:string){
   const analyses=candidates.filter(r=>r.target_assay===assay&&(runFilter==='all'||r.run_id===runFilter)),entries=availability.filter(a=>a.assay===assay)
-  const points=analyses.flatMap(result=>result.samples.flatMap(row=>{const m=sampleAnnotation(result.sample_instances??result.sample_metadata,result.run_id,row.sample);if(row.fold_change==null||!result.sample_groups?.[row.sample]||!matches(result.run_id,{...m,cell_line:sampleFactors(sampleAnnotation(annotations,result.run_id,row.sample)).cell_line,confluency:sampleFactors(sampleAnnotation(annotations,result.run_id,row.sample)).confluency}))return[]
+  const points=analyses.flatMap(result=>result.samples.flatMap(row=>{const m=namedAnnotation(result.sample_instances??result.sample_metadata,result.run_id,row.sample);if(row.fold_change==null||!result.sample_groups?.[row.sample]||!matches(result.run_id,{...m,cell_line:sampleFactors(sampleAnnotation(annotations,result.run_id,row.sample)).cell_line,confluency:sampleFactors(sampleAnnotation(annotations,result.run_id,row.sample)).confluency}))return[]
    const point=observation(row.sample,result.run_id,runName(result.run_id),m,[row.fold_change],`control ${(row.baseline_samples??effectiveBaselines(result)).join(', ')}; reference genes ${result.reference_assays.join(', ')}`)
    point.control=sampleControl(result,row.sample)
    point.data=[{run:runName(result.run_id),sample_instance_id:sampleKey(result.run_id,row.sample),sample:row.sample,assay,...sampleFactors(sampleAnnotation(annotations,result.run_id,row.sample)),condition:m.condition,series:m.series,time:m.timepoint,time_unit:m.time_unit,biological_unit_id:m.biological_unit_id??'',target_ct_values:row.target_ct_values,target_wells_detected:row.target_wells?.detected,target_wells_total:row.target_wells?.total,reference_ct_values:row.reference_ct_values,target_ct_mean:row.target_ct_mean,reference_ct_mean:row.reference_ct_mean,delta_ct:row.delta_ct,delta_delta_ct:row.delta_delta_ct,fold_change:row.fold_change,statistics_method:result.statistics?.method,holm_adjusted_p:result.statistics?.comparisons.find(c=>c.condition===result.sample_groups?.[row.sample])?.adjusted_p_value,comparison_status:result.statistics?.comparisons.find(c=>c.condition===result.sample_groups?.[row.sample])?.status,comparison_family:result.statistics?.family,concentration_nm:row.concentration_nm,baseline_samples:row.baseline_samples??effectiveBaselines(result),baseline_note:result.baseline_note??'',references:result.reference_assays,analysis_id:result.analysis_id,analysis_revision:result.context_revision,current_revision:revision,stale:stale(result)}];return[point]}))

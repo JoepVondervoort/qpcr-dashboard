@@ -61,21 +61,22 @@ def baseline_partitions(samples: list[str], baselines: list[str], metadata: dict
     return doses, groups
 
 
+def saved_annotation(result: dict[str, Any], sample: str) -> dict[str, Any]:
+    """What a saved result says about one of its samples; earlier versions kept it by sample name only."""
+    annotations = result.get("sample_instances") or result.get("sample_metadata") or {}
+    key = json.dumps([result.get("run_id", ""), sample], ensure_ascii=False, separators=(',', ':'))
+    return annotations.get(key) or annotations.get(sample) or {}
+
+
 def requires_concentration_review(result: dict[str, Any] | None) -> bool:
     """Flag older shared-baseline results without rewriting any saved calculation."""
     if not result or result.get("baseline_matching") in ("concentration", "condition"):
         return False
-    annotations = result.get("sample_instances") or result.get("sample_metadata") or {}
     def dose(sample):
-        key = json.dumps([result.get("run_id", ""), sample], ensure_ascii=False, separators=(',', ':'))
-        return concentration_of(sample, annotations.get(key) or annotations.get(sample))
+        return concentration_of(sample, saved_annotation(result, sample))
     values = [dose(row["sample"]) for row in result.get("samples", [])]
     if not any(value is not None for value in values):
         return any(has_concentration(row['sample']) for row in result.get('samples', []))
     baselines = result.get("effective_baseline_samples") or result.get("baseline_samples") or ([result["baseline_sample"]] if result.get("baseline_sample") else [])
     controls = {dose(sample) for sample in baselines}
     return any(value is None or controls != {value} for value in values)
-
-
-def mark_concentration_review(result: dict[str, Any] | None):
-    return {**result, "requires_concentration_review": True} if requires_concentration_review(result) else result

@@ -20,6 +20,8 @@ export function labelWords(label:string):string[] {
 const sameWord=(word:string)=>/^\d/.test(word)?word.replace(/\s+/g,'').replace(/[μµ]/g,'u').toLowerCase():word
 const same=(lists:string[][],at:(list:string[],index:number)=>string|undefined)=>{let n=0;while(lists.every(list=>{const word=at(list,n),first=at(lists[0],n);return word!==undefined&&first!==undefined&&sameWord(word)===sameWord(first)}))n++;return n}
 const readable=(words:string[])=>/[\p{L}\d]/u.test(words.join(''))
+/** Words as a name, without a separating dot that lost its neighbour. */
+const named=(words:string[])=>words.join(' ').replace(/^[·\s]+|[·\s]+$/g,'').replace(/·(?:\s*·)+/g,'·')
 
 type Split={label:string;short:string[]}
 /** The ways to say the common part of one comparison above the names; the dose first, then the start, then the end. */
@@ -28,7 +30,7 @@ function splits(members:string[][]):Split[] {
  const cut=(from:number,to:number):Split[]=>{
   if(from+to===0||members.some(list=>list.length<=from+to||!readable(list.slice(from,list.length-to))))return []
   const [first]=members
-  return [{label:[...first.slice(0,from),...first.slice(first.length-to,first.length)].join(' '),short:members.map(list=>list.slice(from,list.length-to).join(' '))}]
+  return [{label:named([...first.slice(0,from),...first.slice(first.length-to,first.length)]),short:members.map(list=>named(list.slice(from,list.length-to)))}]
  }
  const dose=end>0&&/\d/.test(members[0].at(-1)!)
  return [...(dose?cut(0,end):[]),...cut(start,0),...cut(0,end),...cut(start,end)]
@@ -59,7 +61,7 @@ export function conditionAxis(items:AxisItem[]):ConditionAxis {
  const names=(control:boolean)=>[...new Set(items.filter(item=>item.isControl===control).map(item=>short[item.key]))]
  const [own,treated]=[names(true),names(false)]
  const pair=grouped&&own.length===1&&treated.length===1&&own[0]!==treated[0]?{control:own[0],treatment:treated[0]}:null
- return {shared:prefix.trim(),short,brackets:grouped?.brackets??[],pair,controlName:own.length===1&&(grouped||controls.length===1)?own[0]:null}
+ return {shared:named([prefix.trim()]),short,brackets:grouped?.brackets??[],pair,controlName:own.length===1&&(grouped||controls.length===1)?own[0]:null}
 }
 
 const MAX_LINES=3,TURNED_LENGTH=24

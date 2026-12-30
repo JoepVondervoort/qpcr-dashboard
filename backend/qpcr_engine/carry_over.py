@@ -19,7 +19,7 @@ Controls = dict[str, list[str]]
 
 # What the scientist says about a condition; a replicate number or biological unit belongs to one culture only.
 _OF_THE_CONDITION = ("condition", "series", "timepoint", "time_unit", "concentration_nm", "cell_line", "confluency", "role")
-_NAMES_A_CONDITION = ("condition", "series", "timepoint", "time_unit", "concentration_nm")
+_NAMES_A_CONDITION = ("condition", "series", "timepoint", "time_unit", "concentration_nm", "cell_line", "confluency")
 
 # Audit events after which a sample name can stand for other wells. A layout event that only confirms names has 0 wells.
 _NAMES_MOVED = frozenset({"plate_layout_updated", "replicates_split", "replicates_unsplit", "samples_numbered", "samples_unnumbered"})
@@ -144,7 +144,11 @@ def carried_exclusions(reasons: dict[str, str], before: Wells, now: Wells) -> tu
 
 
 def _current_groups(settings: dict[str, Any], records: list[Record], annotations: dict[str, Any], edited: Iterable[str]) -> dict[str, str]:
-    """The condition of each biological sample: as calculated before, unless its annotation changed since."""
+    """The condition of each biological sample: as calculated before, unless its annotation changed since.
+
+    Earlier versions left the cell line and confluency out of the name. Such a name is made again, so that a new
+    calculation keeps cell lines apart.
+    """
     saved, previous = settings.get("sample_groups", {}), settings.get("instance_metadata", {})
     groups = {}
     for r in records:
@@ -153,7 +157,8 @@ def _current_groups(settings: dict[str, Any], records: list[Record], annotations
         if current.get("role") == "technical_control":
             continue
         changed = any(previous[key].get(k) != current.get(k) for k in _NAMES_A_CONDITION) if key in previous else key in edited
-        groups[name] = analysis_group(current) if changed or name not in saved else saved[name]
+        outdated = key in previous and saved.get(name) == analysis_group({**previous[key], "cell_line": None, "confluency": None})
+        groups[name] = analysis_group(current) if changed or outdated or name not in saved else saved[name]
     return groups
 
 
@@ -173,6 +178,9 @@ def carried_settings(settings: dict[str, Any], before: Wells, records: list[Reco
     if controls:
         kept = {s: g for s, g in settings.get("sample_groups", {}).items() if s not in reasons}
         controls = carried_controls(Before(controls, kept, before), {s: g for s, g in groups.items() if s not in exclusions}, now)
+        if not controls:
+            raise ValueError("The conditions changed, so it is no longer clear what each one is compared with. "
+                             "Choose the controls again in Choose comparisons, then calculate.")
         baselines = sorted({s for chosen in controls.values() for s in chosen})
     else:
         baselines = settings.get("baseline_samples") or [s for s in [settings.get("baseline_sample")] if s]

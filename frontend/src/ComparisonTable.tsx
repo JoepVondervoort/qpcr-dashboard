@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {chooseControl,controlCondition,controlLabel,doseWarning,partialWarning,usedBy,type ComparisonControls,type ConditionRow} from './comparisonControls'
+import {chooseControl,contextWarning,controlCondition,controlLabel,doseWarning,partialWarning,usedBy,type ComparisonControls,type ConditionRow} from './comparisonControls'
 import {concentrationLabel} from './concentrations'
 import {missingMeasurements} from './setupSamples'
 
@@ -27,7 +27,7 @@ export function ComparisonTable({conditions,controls,onChange,assays,references,
    choose(row.condition,conditions.find(other=>other.condition===value)?.samples??[])
   }
   const toggle=(name:string,checked:boolean)=>choose(row.condition,checked?[...chosen,name]:chosen.filter(sample=>sample!==name))
-  const missing=missingMeasurements(row.rows,assays,exclusions),warnings=[doseWarning(row,chosen,conditions),partialWarning(chosen,conditions)].filter(warning=>warning!==null)
+  const missing=missingMeasurements(row.rows,assays,exclusions),warnings=[contextWarning(row,chosen,conditions),doseWarning(row,chosen,conditions),partialWarning(chosen,conditions)].filter(warning=>warning!==null)
   const unused=isControl&&!users.length&&conditions.length>1
   const blocking=isControl&&missing.some(note=>references.includes(note.assay))
   return <tr key={row.condition} data-control={isControl||undefined}>

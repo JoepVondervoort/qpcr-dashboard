@@ -1,6 +1,7 @@
 import type { SampleMetadata, AnalysisResult } from './types'
 import {findTime,splitReplicate,withoutTime} from './timeTokens'
 import {inferConcentration,sampleConcentration,withConcentration} from './concentrations'
+import {withContext} from './contextNames'
 
 export const mean = (values: number[]) => values.length ? values.reduce((a,b) => a+b,0)/values.length : null
 export const sampleSD = (values: number[]) => values.length > 1 ? Math.sqrt(values.reduce((sum,x) => sum + (x-mean(values)!)**2,0)/(values.length-1)) : null
@@ -10,9 +11,12 @@ export function suggestedMetadata(sample: string): SampleMetadata {
   return {condition, replicate, series: time ? withoutTime(condition,time) || condition : condition,
     timepoint: time ? time.value : null, time_unit: time?.unit ?? 'day', concentration_nm:inferConcentration(condition)}
 }
+/** Short names per part: "HeLa · LAD_confluency_100%" is "HeLa · 100% confluency". */
 export function seriesLabel(series: string) {
-  const confluency = series.match(/confluency[_\s]*(\d+)%/i)
-  return confluency ? `${confluency[1]}% confluency` : series.replace(/_/g,' ')
+  return series.split(' · ').map(part => {
+    const confluency = part.match(/confluency[_\s]*(\d+)%/i)
+    return confluency ? `${confluency[1]}% confluency` : part.replace(/_/g,' ')
+  }).join(' · ')
 }
 export function categoryLabel(metadata: SampleMetadata) {
   return metadata.timepoint == null ? withConcentration(metadata.condition,metadata.concentration_nm).replace(/_/g,' ') : `${metadata.time_unit === 'hour' ? 'Hour' : 'Day'} ${metadata.timepoint}`
@@ -47,11 +51,19 @@ export function coherentAnalyses(results:AnalysisResult[]):AnalysisResult[] {
  return latestAnalyses(sorted.filter(r=>selected.get(r.run_id)===profile(r)))
 }
 
+/** The annotation with everything in its names that sets a condition apart, for views; edits start from sampleAnnotation. */
+export function namedAnnotation(mapping:Record<string,SampleMetadata>|undefined, run:string, sample:string):SampleMetadata {
+ const m=sampleAnnotation(mapping,run,sample)
+ return {...m,condition:withContext(m.condition,m),series:withContext(m.series,m)}
+}
+
+/** The condition a culture belongs to: every row of Check samples has its own. */
 export function analysisGroup(m:SampleMetadata):string {
  const condition=withConcentration(m.condition.trim(),m.concentration_nm)
- if(m.timepoint==null)return condition
+ if(m.timepoint==null)return withContext(condition,m)
+ // The time leaves the name before the cell line joins it: "D283" is a cell line, not day 283.
  const time=findTime(condition)
- const base=(time?withoutTime(condition,time):condition).replace(/^[ _·-]+|[ _·-]+$/g,'')
+ const base=withContext((time?withoutTime(condition,time):condition).replace(/^[ _·-]+|[ _·-]+$/g,''),m)
  return `${base||m.series} · ${m.time_unit==='hour'?'Hour':'Day'} ${m.timepoint}`
 }
 

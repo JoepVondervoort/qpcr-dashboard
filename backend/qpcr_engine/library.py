@@ -4,7 +4,8 @@ import math
 from typing import Any
 from .review import canonical_hash, sample_instance_id
 from .sample_metadata import infer_sample_metadata
-from .concentrations import requires_concentration_review, with_concentration
+from .concentrations import with_concentration
+from .contexts import requires_review, with_context
 
 
 def current_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -47,13 +48,13 @@ def condition_results(result: dict[str, Any], annotations: dict[str, Any], run_n
             "run_id": run,
             "run_name": run_names.get(run, run),
             "condition": condition,
-            "series": with_concentration(metadata.get("series", condition), metadata.get("concentration_nm")),
+            "series": with_context(with_concentration(metadata.get("series", condition), metadata.get("concentration_nm")), metadata),
             "concentration_nm": samples[0].get("concentration_nm", metadata.get("concentration_nm")),
             "timepoint": metadata.get("timepoint"),
             "time_unit": metadata.get("time_unit", "day"),
             "is_baseline": all(r["sample"] in baseline for r in samples),
             "fold_change": 2 ** (sum(math.log2(v) for v in values) / len(values)) if values else None,
             "n": len(values),
-            "out_of_date": result.get("context_revision") != revision or requires_concentration_review(result),
+            "out_of_date": result.get("context_revision") != revision or requires_review(result),
         })
     return sorted(rows, key=lambda r: (r["assay"], r["run_name"], r["series"], r["timepoint"] if r["timepoint"] is not None else float("inf"), r["condition"]))

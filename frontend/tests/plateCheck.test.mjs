@@ -19,7 +19,7 @@ test('every well and gene becomes one row in plate order, with its sample, condi
  const rows=wellRows(records,annotations,{})
  assert.deepEqual(rows.map(r=>r.well),['A1','A2','A3','A4','B1','P1','P13'])
  const first=rows[0]
- assert.equal(first.group,'Ctrl');assert.equal(first.cellLine,'HeLa');assert.equal(first.confluency,'80%');assert.equal(first.role,'sample')
+ assert.equal(first.group,'HeLa · 80% confluency · Ctrl');assert.equal(first.cellLine,'HeLa');assert.equal(first.confluency,'80%');assert.equal(first.role,'sample')
  assert.equal(rows[2].instrument,'no name');assert.equal(rows[2].time,'Day 7');assert.equal(rows[2].group,'All samples · Day 7')
  assert.equal(rows[3].excluded,'Omitted by the instrument')
  assert.equal(rows[5].role,'control');assert.equal(rows[5].group,'Control')
@@ -39,7 +39,7 @@ test('samples collect their wells per gene, and the mean leaves out excluded wel
  assert.deepEqual(ctrl.genes.map(g=>[g.assay,g.wells.map(w=>w.well),Number(g.mean.toFixed(2))]),[['GAPDH',['A1','A2'],18.1],['RPL32',['B1'],15.1]])
  assert.equal(second.genes[0].mean,19)
  const groups=byCondition(cards)
- assert.deepEqual(groups.map(g=>[g.group,g.cards.length]),[['All samples · Day 7',1],['Ctrl',1]])
+ assert.deepEqual(groups.map(g=>[g.group,g.cards.length]),[['All samples · Day 7',1],['HeLa · 80% confluency · Ctrl',1]])
 })
 
 test('the filter matches well, sample, gene and condition, ignoring case',()=>{

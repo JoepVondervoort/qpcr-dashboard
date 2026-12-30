@@ -13,4 +13,8 @@ export function sharedPrefix(names:string[]):string {
  return prefix.length>=MIN_PREFIX&&unique.every(name=>name.length>prefix.length)?prefix:''
 }
 
-export function withoutPrefix(name:string,prefix:string):string {return prefix&&name.startsWith(prefix)?name.slice(prefix.length):name}
+/** The name without the shared start, which a separately recorded cell line may stand before. */
+export function withoutPrefix(name:string,prefix:string):string {
+ if(!prefix)return name
+ return name.startsWith(prefix)?name.slice(prefix.length):name.replace(` · ${prefix}`,' · ')
+}

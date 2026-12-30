@@ -13,6 +13,7 @@ from statistics import mean
 from typing import Any, NamedTuple
 
 from .concentrations import requires_concentration_review
+from .contexts import requires_context_review
 from .review import measurement_id
 from .statistics import DESCRIPTIVE_REASON
 
@@ -24,6 +25,7 @@ UNKNOWN = "not recorded"
 OUT_OF_DATE = "Out of date: the samples, design or left-out wells changed after this was calculated."
 REVISION_UNKNOWN = "Calculated by an earlier version that did not record the samples and design it used, so it can be out of date."
 DOSES_NOT_MATCHED = "Calculated by an earlier version that did not match each dose with its own control. Check the controls in the app."
+CELL_LINES_POOLED = "Cultures of different cell lines or confluencies were calculated as one condition. Check the conditions in the app, then calculate again."
 REPLACED = "Earlier calculation: the app has a newer result, or newer settings, for this gene."
 
 
@@ -91,6 +93,7 @@ def reasons_to_check(result: Result, revision: int, replaced: frozenset[tuple[st
     saved = result.get("context_revision")
     return [*([REPLACED] if (result.get("run_id", ""), result["target_assay"]) in replaced else []),
             *([DOSES_NOT_MATCHED] if requires_concentration_review(result) else []),
+            *([CELL_LINES_POOLED] if requires_context_review(result) else []),
             *([] if saved == revision else [REVISION_UNKNOWN if saved is None else OUT_OF_DATE])]
 
 

@@ -16,5 +16,5 @@ export function sampleConcentration(name:string,metadata:Partial<SampleMetadata>
  return metadata.concentration_nm!==undefined?metadata.concentration_nm:inferConcentration(name)
 }
 export function analysisStale(result:AnalysisResult,revision:number):boolean {
- return result.context_revision!==revision||Boolean(result.requires_concentration_review)
+ return result.context_revision!==revision||Boolean(result.requires_concentration_review||result.requires_context_review)
 }

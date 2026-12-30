@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from 'react'
 import type {AnalysisResult,RawRecord,SampleMetadata,SampleRow} from './types'
-import {sampleAnnotation,sampleKey,mean,categoryLabel,seriesLabel} from './plotData'
+import {namedAnnotation,sampleKey,mean,categoryLabel,seriesLabel} from './plotData'
 import {comparisonOrder} from './comparisonOrder'
 import {conditionAxis} from './conditionAxis'
 import {chosenControl,sampleControl} from './figureConditions'
@@ -17,7 +17,7 @@ const runLabel=(name:string)=>name.match(/_(\d+)$/)?.[1]?`Run ${name.match(/_(\d
 
 export function OverviewHeatmap({records,annotations,targets,availability,onInspect,raw=false,kindToggle,empty,exclusions={},sampleExclusions={}}:{kindToggle?:ReactNode;/** Shown instead of the table when there is nothing to compare yet. */empty?:string;records:RawRecord[];annotations:Record<string,SampleMetadata>;targets:string[];availability:Availability[];raw?:boolean;exclusions?:Record<string,string>;sampleExclusions?:Record<string,string[]>;onInspect:(assay:string,context?:CellContext)=>void}) {
  const [order,setOrder]=useState<GeneOrder>('assay')
- const meta=(r:Pick<RawRecord,'run_id'|'sample'>)=>sampleAnnotation(annotations,r.run_id,r.sample)
+ const meta=(r:Pick<RawRecord,'run_id'|'sample'>)=>namedAnnotation(annotations,r.run_id,r.sample)
  const includedSamples=new Set(records.map(r=>sampleKey(r.run_id,r.sample)))
  const severalRuns=new Set(records.map(r=>r.run_id)).size>1
  const controlOf=(r:RawRecord)=>{const result=availability.find(a=>a.run===r.run_id&&a.result)?.result;return result&&chosenControl(result,r.sample)}
@@ -48,7 +48,7 @@ export function OverviewHeatmap({records,annotations,targets,availability,onInsp
    return {column,value,n:means.length,item,label:value==null?'No detected Ct':`${value.toFixed(1)} Ct`,display:value==null?'—':value.toFixed(1)}
   }
   const inCell=(row:SampleRow)=>{
-   const m=sampleAnnotation(result!.sample_instances??result!.sample_metadata,column.run,row.sample)
+   const m=namedAnnotation(result!.sample_instances??result!.sample_metadata,column.run,row.sample)
    return includedSamples.has(sampleKey(column.run,row.sample))&&m.series===column.series&&m.timepoint===column.time&&m.time_unit===column.unit&&(m.timepoint!=null||m.condition===column.condition)
   }
   const values=result?.samples.flatMap(row=>inCell(row)&&row.fold_change!=null&&row.fold_change>0&&result.sample_groups?.[row.sample]?[row.fold_change]:[])??[]

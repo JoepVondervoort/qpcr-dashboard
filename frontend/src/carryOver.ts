@@ -5,6 +5,7 @@
  */
 import type {AnalysisResult,RawRecord,SampleMetadata} from './types'
 import type {ComparisonControls} from './comparisonControls'
+import {analysisGroup} from './plotData'
 
 type Groups=Record<string,string>
 export type Wells=Record<string,string[]>
@@ -70,10 +71,19 @@ export function carriedControls(before:SavedComparison,after:Groups,now:Wells):C
  }))
 }
 
-/** The choices carried over. Suggestions are used only for samples that are new since; what became unclear stays open. */
+/** A condition divided into cell lines: the suggestion is a part of the control chosen for it before, so the choice still holds. */
+function narrowed(condition:string,samples:string[],before:SavedComparison,after:Groups,now:Wells):boolean {
+ const saved=labelled(before.groups),cultures=Object.keys(after).filter(name=>after[name]===condition)
+ const choices=new Map(unique(cultures.flatMap(name=>origins(name,before,now).map(old=>saved[old]))).map(source=>[JSON.stringify(unique(before.controls[source]??[])),before.controls[source]??[]]))
+ const [chosen]=[...choices.values()]
+ return choices.size===1&&samples.length>0&&samples.every(name=>{const from=origins(name,before,now);return from.length>0&&from.every(old=>chosen.includes(old))})
+}
+
+/** The choices carried over. Suggestions are used only for samples that are new since, or within the earlier choice; what became unclear stays open. */
 export function controlsNow(before:SavedComparison,after:Groups,now:Wells,suggested:ComparisonControls):ComparisonControls {
- const fresh=Object.entries(suggested).filter(([condition])=>Object.keys(after).filter(name=>after[name]===condition).every(name=>!origins(name,before,now).length))
- return {...Object.fromEntries(fresh),...carriedControls(before,after,now)}
+ const usable=Object.entries(suggested).filter(([condition,samples])=>narrowed(condition,samples,before,after,now)
+  ||Object.keys(after).filter(name=>after[name]===condition).every(name=>!origins(name,before,now).length))
+ return {...Object.fromEntries(usable),...carriedControls(before,after,now)}
 }
 
 /**
@@ -90,12 +100,16 @@ export function carriedExclusions(reasons:Record<string,string>,before:Wells,now
  }
 }
 
-const NAMES_A_CONDITION=['condition','series','timepoint','time_unit','concentration_nm'] as const
-/** Conditions as last calculated, unless a sample's condition was corrected since. */
+const NAMES_A_CONDITION=['condition','series','timepoint','time_unit','concentration_nm','cell_line','confluency'] as const
+/**
+ * Conditions as last calculated, unless a sample's condition was corrected since. Earlier versions left the cell line and
+ * confluency out of the name: such a name is made again, so that a new calculation keeps cell lines apart.
+ */
 export function currentGroups(saved:Pick<AnalysisResult,'sample_groups'|'sample_instances'>|null,annotations:Record<string,SampleMetadata>|undefined,run:string,suggested:Groups):Groups {
  return Object.fromEntries(Object.entries(suggested).map(([name,group])=>{
   const key=JSON.stringify([run,name]),then=saved?.sample_instances?.[key],current=annotations?.[key]
   const corrected=then&&current&&NAMES_A_CONDITION.some(field=>(then[field]??null)!==(current[field]??null))
-  return [name,corrected?group:saved?.sample_groups?.[name]??group]
+  const label=saved?.sample_groups?.[name],outdated=label!==undefined&&then&&label!==group&&label===analysisGroup({...then,cell_line:null,confluency:null})
+  return [name,corrected||outdated?group:label??group]
  }))
 }

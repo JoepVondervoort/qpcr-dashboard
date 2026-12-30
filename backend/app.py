@@ -27,7 +27,8 @@ from backend.qpcr_engine.sample_roles import is_technical_control
 from backend.qpcr_engine.sample_metadata import infer_sample_metadata, analysis_group
 from backend.qpcr_engine.carry_over import carried_settings, sample_wells, wells_when_saved
 from backend.qpcr_engine.comparisons import FAMILIES, all_controls, plan_comparisons
-from backend.qpcr_engine.concentrations import infer_concentration, mark_concentration_review, requires_concentration_review
+from backend.qpcr_engine.concentrations import infer_concentration
+from backend.qpcr_engine.contexts import mark_for_review, requires_review
 from backend.qpcr_engine.statistics import holm
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
@@ -322,7 +323,7 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
     legacy = read_json_column(experiment["analysis_result"])
     if not selected and legacy:
         selected[(legacy.get("run_id", ""), legacy.get("target_assay", ""))] = legacy
-    outdated = sum(result.get("context_revision") != metadata.get("context_revision", 0) or requires_concentration_review(result) for result in selected.values())
+    outdated = sum(result.get("context_revision") != metadata.get("context_revision", 0) or requires_review(result) for result in selected.values())
     runs = (read_json_column(experiment["parsed_summary"]) or {}).get("runs", [])
     run_names = {run["id"]: run["name"] for run in runs}
     gene_results = [row for result in selected.values() if result.get("samples") for row in condition_results(result, annotations, run_names, metadata.get("context_revision", 0))]
@@ -659,8 +660,8 @@ def list_experiments(project_id: str) -> list[dict[str, Any]]:
 
 
 def _saved_result(column: str | None, metadata: dict[str, Any], saved_at: str = "") -> dict[str, Any]:
-    """A saved result as served: marked when its doses need review, and when its samples may have other wells now."""
-    result = mark_concentration_review(read_json_column(column))
+    """A saved result as served: marked when its doses or cell lines need review, and when its samples may have other wells now."""
+    result = mark_for_review(read_json_column(column))
     wells = wells_when_saved(result, saved_at or result.get("created_at", ""), metadata.get("audit_events", [])) if result else {}
     return {**result, "sample_wells": wells} if wells else result
 

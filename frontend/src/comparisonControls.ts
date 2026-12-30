@@ -1,4 +1,5 @@
 import {concentrationLabel,sampleConcentration} from './concentrations'
+import {sampleFactors} from './plotData'
 import type {SetupSample} from './setupSamples'
 
 /** Condition -> the control samples that define 1× for it. */
@@ -8,6 +9,12 @@ export type ConditionRow={condition:string;rows:SetupSample[];samples:string[];d
 
 const sameSet=(one:string[],two:string[])=>one.length===two.length&&one.every(name=>two.includes(name))
 const dosesOf=(rows:SetupSample[])=>[...new Set(rows.map(row=>sampleConcentration(row.name,row.metadata)).filter((dose):dose is number=>dose!=null))].sort((a,b)=>a-b)
+
+type Factor='cell_line'|'confluency'
+const FACTORS:[Factor,string][]=[['cell_line','cell line'],['confluency','confluency']]
+const factorsOf=(rows:SetupSample[],factor:Factor)=>[...new Set(rows.map(row=>sampleFactors(row.metadata)[factor].trim()).filter(Boolean))].sort()
+/** Known to differ in cell line or confluency; what nobody filled in does not count as different. */
+const otherContext=(one:SetupSample[],two:SetupSample[])=>FACTORS.filter(([factor])=>{const a=factorsOf(one,factor),b=factorsOf(two,factor);return a.length>0&&b.length>0&&!sameSet(a,b)})
 
 /** The conditions of the samples being analysed, in natural order; samples without a condition are left out. */
 export function conditionRows(rows:SetupSample[],groups:Groups):ConditionRow[] {
@@ -24,17 +31,19 @@ function withoutTreatment(condition:string,conditions:ConditionRow[]):ConditionR
 }
 
 /**
- * Proposes a control per condition from one set of control samples: at the same dose, or the only controls there are.
+ * Proposes a control per condition from one set of control samples: of its own cell line and confluency, at the same dose,
+ * or the only controls there are. A control of another cell line is only used when the scientist chose it.
  * A condition for which that is unclear is left out, so the scientist is asked. "CMV + DOX" is paired with "CMV - DOX"
  * unless the control was chosen by the scientist: then pairs only fill what that control leaves open.
  */
 export function fillControls(rows:SetupSample[],groups:Groups,baselines:string[],chosen=false):ComparisonControls {
- const conditions=conditionRows(rows,groups),controls=rows.filter(row=>baselines.includes(row.name)),controlDoses=dosesOf(controls)
- const atDose=(dose:number|null)=>controls.filter(row=>sampleConcentration(row.name,row.metadata)===dose).map(row=>row.name)
+ const conditions=conditionRows(rows,groups),all=rows.filter(row=>baselines.includes(row.name))
  const pairs=conditions.flatMap(row=>{const plain=withoutTreatment(row.condition,conditions);return plain?[[row,plain] as const]:[]})
  const matched=(row:ConditionRow):string[]=>{
-  const sameDose=row.doses.length<=1?atDose(row.doses[0]??null):[]
-  return sameDose.length?sameDose:controlDoses.length<=1?controls.map(control=>control.name):[]
+  const own=all.filter(control=>!otherContext(row.rows,[control]).length),oneContext=FACTORS.every(([factor])=>factorsOf(all,factor).length<=1)
+  const controls=own.length||!chosen||!oneContext?own:all
+  const sameDose=row.doses.length<=1?controls.filter(control=>sampleConcentration(control.name,control.metadata)===(row.doses[0]??null)):[]
+  return (sameDose.length?sameDose:dosesOf(controls).length<=1?controls:[]).map(control=>control.name)
  }
  const filled=conditions.flatMap(row=>{
   if(row.samples.some(name=>baselines.includes(name)))return [[row.condition,matched(row)] as const]
@@ -90,6 +99,13 @@ export function doseWarning(row:ConditionRow,samples:string[],conditions:Conditi
  const doses=dosesOf(conditions.flatMap(other=>other.rows).filter(other=>samples.includes(other.name)))
  if(!row.doses.length||!doses.length||sameSet(row.doses.map(String),doses.map(String)))return null
  return `Different concentration: ${doseText(row.doses)} is compared with ${doseText(doses)}.`
+}
+
+/** A control of another cell line or confluency: allowed as well, and mentioned as well. */
+export function contextWarning(row:ConditionRow,samples:string[],conditions:ConditionRow[]):string|null {
+ const controls=conditions.flatMap(other=>other.rows).filter(other=>samples.includes(other.name))
+ const found=otherContext(row.rows,controls).map(([factor,name])=>`Different ${name}: ${factorsOf(row.rows,factor).join(', ')} is compared with ${factorsOf(controls,factor).join(', ')}.`)
+ return found.length?found.join(' '):null
 }
 
 /** Some cultures of a control left out: allowed, for example when one failed, but never unmentioned. */

@@ -1,5 +1,6 @@
 import type {Observation} from './plotData'
-import {mean,sampleSD} from './plotData'
+import {mean} from './plotData'
+import {ERROR_BARS,SPREADS,showsSpread,spreadOf,type ErrorBarStyle} from './errorBars'
 import type {TimeSpacing} from './figureLayout'
 import {foldSummary,log2Domain,log2TickCount,type YScale} from './logScale'
 
@@ -7,17 +8,12 @@ export type ColorBy='series'|'condition'|'confluency'|'cell_line'|'run'|'sample'
 /** yScale applies to expression plots only; Ct axes are always linear. */
 export type AxesOptions={xMin:number|null;xMax:number|null;yMin:number|null;yMax:number|null;xTick:number|null;yTick:number|null;xLabel:string;yLabel:string;spacing:TimeSpacing;xUnit:'day'|'hour'|null;sharedY:boolean;yScale:YScale}
 export type MarkColors={bar?:string;point?:string;outline?:string}
-/** auto: an SD of one or two cultures says little about a condition, so it is drawn from three. */
-export const ERROR_BARS=['auto','always','never'] as const
-export type ErrorBars=typeof ERROR_BARS[number]
-export const MIN_SPREAD_N=3
-export const showsSpread=(n:number,mode:ErrorBars)=>mode!=='never'&&n>=(mode==='always'?2:MIN_SPREAD_N)
-export type StyleOptions={errorBars:ErrorBars;colorBy:ColorBy;groups:Record<string,MarkColors>;barColors:Record<string,string>;sampleColors:Record<string,string>;barOpacity:number;pointSize:number;pointFilled:boolean;lineWidth:number;outlineWidth:number;grid:boolean}
+export type StyleOptions=ErrorBarStyle&{colorBy:ColorBy;groups:Record<string,MarkColors>;barColors:Record<string,string>;sampleColors:Record<string,string>;barOpacity:number;pointSize:number;pointFilled:boolean;lineWidth:number;outlineWidth:number;grid:boolean}
 export type PlotOptions={axes:AxesOptions;style:StyleOptions}
 export type PlotOverride={axes?:AxesOptions;style?:StyleOptions}
 export type ColorGroup={key:string;label:string}
 export const defaultAxes=():AxesOptions=>({xMin:null,xMax:null,yMin:null,yMax:null,xTick:null,yTick:null,xLabel:'',yLabel:'',spacing:'auto',xUnit:null,sharedY:false,yScale:'log2'})
-export const defaultStyle=():StyleOptions=>({errorBars:'auto',colorBy:'series',groups:{},barColors:{},sampleColors:{},barOpacity:.22,pointSize:4.6,pointFilled:true,lineWidth:1.8,outlineWidth:1.2,grid:true})
+export const defaultStyle=():StyleOptions=>({errorBars:'auto',spread:'sd',colorBy:'series',groups:{},barColors:{},sampleColors:{},barOpacity:.22,pointSize:4.6,pointFilled:true,lineWidth:1.8,outlineWidth:1.2,grid:true})
 export const defaultPlotOptions=():PlotOptions=>({axes:defaultAxes(),style:defaultStyle()})
 const isColor=(value:unknown):value is string=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
 const colorMap=(value:unknown):Record<string,string>=>value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter((entry):entry is [string,string]=>isColor(entry[1]))):{}
@@ -45,6 +41,7 @@ export function cleanStyle(value:unknown):StyleOptions {
  if(['series','condition','confluency','cell_line','run','sample'].includes(input.colorBy??''))result.colorBy=input.colorBy!
  for(const [key,low,high] of [['barOpacity',.05,1],['pointSize',2,8],['lineWidth',.5,4],['outlineWidth',.5,3]] as const)if(typeof input[key]==='number'&&Number.isFinite(input[key]))result[key]=Math.max(low,Math.min(high,input[key]!))
  if((ERROR_BARS as readonly unknown[]).includes(input.errorBars))result.errorBars=input.errorBars!
+ if((SPREADS as readonly unknown[]).includes(input.spread))result.spread=input.spread!
  if(typeof input.pointFilled==='boolean')result.pointFilled=input.pointFilled
  if(typeof input.grid==='boolean')result.grid=input.grid
  result.barColors=colorMap(input.barColors);result.sampleColors=colorMap(input.sampleColors)
@@ -60,15 +57,15 @@ export function colorGroup(point:Observation,by:ColorBy):ColorGroup {
 export function colorGroups(points:Observation[],by:ColorBy):ColorGroup[] {return [...new Map(points.map(point=>{const group=colorGroup(point,by);return [group.key,group]})).values()].sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}))}
 export const barKey=(series:string,category:string)=>JSON.stringify([series,category])
 export const sampleColorKey=(point:Observation)=>JSON.stringify([point.run,point.sample])
-export function automaticYRange(points:Observation[],kind:'ct'|'expression',scale:YScale='linear',include:number[]=[],errorBars:ErrorBars='auto'):[number,number] {
+export function automaticYRange(points:Observation[],kind:'ct'|'expression',scale:YScale='linear',include:number[]=[],{errorBars,spread}:ErrorBarStyle=defaultStyle(),/** Room above the values, in doublings; a linear axis always has some. */room=0):[number,number] {
  const groups=new Map<string,number[]>();const values:number[]=[...include]
  for(const point of points){values.push(...point.values,...(point.omitted??[]));const avg=mean(point.values);if(avg!=null){const key=JSON.stringify([point.data?.[0]?.assay,point.series,point.category]);groups.set(key,[...(groups.get(key)??[]),avg])}}
  if(kind==='expression'&&scale==='log2'){
-  for(const group of groups.values()){const summary=foldSummary(group,'log2');if(summary)values.push(...(showsSpread(group.length,errorBars)?[summary.lower,summary.upper]:[summary.center]))}
-  const [low,high]=log2Domain(values)
+  for(const group of groups.values()){const summary=foldSummary(group,'log2',spread);if(summary)values.push(...(showsSpread(group.length,errorBars)?[summary.lower,summary.upper]:[summary.center]))}
+  const [low,high]=log2Domain(values,room)
   return [2**low,2**high]
  }
- for(const group of groups.values()){const avg=mean(group)!;const sd=showsSpread(group.length,errorBars)?sampleSD(group)??0:0;values.push(avg-sd,avg+sd)}
+ for(const group of groups.values()){const avg=mean(group)!;const reach=showsSpread(group.length,errorBars)?spreadOf(group,spread)??0:0;values.push(avg-reach,avg+reach)}
  const finite=values.filter(Number.isFinite)
  if(kind==='expression')return [0,Math.max(2,...finite.map(value=>value*1.24))]
  return [Math.max(0,Math.min(...finite,40)-.6),Math.max(2,...finite.map(value=>value+.6))]

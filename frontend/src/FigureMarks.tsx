@@ -1,13 +1,14 @@
 import {mean,type Observation} from './plotData'
 import {pointOffsets} from './figureLayout'
 import {beeswarm} from './beeswarm'
-import {showsSpread,type StyleOptions} from './plotOptions'
+import {showsSpread} from './errorBars'
+import type {StyleOptions} from './plotOptions'
 
 export type SampleRef={run:string;sample:string}
-export type MarkSummary={members:Observation[];mean:number|null;sd:number|null;upper:number|null;lower:number|null;n:number}
+export type MarkSummary={members:Observation[];mean:number|null;spread:number|null;upper:number|null;lower:number|null;n:number}
 /** bar and outline follow the series; line is the mean and its whiskers. */
 export type MarkPaint={bar:string;outline:string;line:string}
-type Props={summary:MarkSummary;kind:'ct'|'expression';bars:boolean;technical:boolean;x:number;y:(value:number)=>number;barWidth:number;
+type Props={summary:MarkSummary;kind:'ct'|'expression';bars:boolean;/** Where bars start: 1× on a log axis, 0 on a linear one. */barStart:number;technical:boolean;x:number;y:(value:number)=>number;barWidth:number;
  /** Horizontal room for the cultures of this condition. */
  slot:number
  /** Room for a swarm when there are too many cultures to stand in a row; null on a time axis. */
@@ -21,11 +22,14 @@ const MAX_IN_ROW=8
 const byName=(a:Observation,b:Observation)=>a.sample.localeCompare(b.sample,undefined,{numeric:true})
 const isSelected=(selected:SampleRef|null|undefined,member:Observation)=>selected?.run===member.run&&selected.sample===member.sample
 
-function MeanAndSpread({summary:{mean:center,sd,upper,lower,n},bars,x,y,slot,paint,style,meanTitle}:Props) {
+/** Wider than a dot, so the ends of an error bar stay visible when a culture lies on them. */
+const CAP=8
+
+function MeanAndSpread({summary:{mean:center,spread,upper,lower,n},bars,x,y,slot,barWidth,paint,style,meanTitle}:Props) {
  if(center==null)return null
- const width=Math.max(1,style.outlineWidth),half=Math.max(8,slot/2+5)
+ const width=Math.max(1,style.outlineWidth),half=Math.max(8,slot/2+5),cap=Math.min(CAP,Math.max(4,barWidth/2-2))
  return <>
-  {showsSpread(n,style.errorBars)&&sd!=null&&upper!=null&&lower!=null&&<g data-whisker="true" stroke={paint.line} strokeWidth={width} strokeLinecap="round"><line x1={x} x2={x} y1={y(upper)} y2={y(lower)}/><line x1={x-5} x2={x+5} y1={y(upper)} y2={y(upper)}/><line x1={x-5} x2={x+5} y1={y(lower)} y2={y(lower)}/></g>}
+  {showsSpread(n,style.errorBars)&&spread!=null&&upper!=null&&lower!=null&&<g data-whisker="true" stroke={paint.line} strokeWidth={width} strokeLinecap="round"><line x1={x} x2={x} y1={y(upper)} y2={y(lower)}/><line x1={x-cap} x2={x+cap} y1={y(upper)} y2={y(upper)}/><line x1={x-cap} x2={x+cap} y1={y(lower)} y2={y(lower)}/></g>}
   {!bars&&<line data-mean-line="true" x1={x-half} x2={x+half} y1={y(center)} y2={y(center)} stroke={paint.line} strokeWidth={width+.8} strokeLinecap="round"><title>{meanTitle}</title></line>}
  </>
 }
@@ -56,7 +60,7 @@ function Culture({member,x,y,style,color,kind,ink,selected,onSelect}:Pick<Props,
 
 /** Bar, whiskers and mean first; the cultures are drawn last, so nothing ever covers a measurement. */
 export function ConditionMarks(props:Props) {
- const {summary,kind,bars,technical,x,y,barWidth,slot,paint,pointPaint,style,onSelect}=props
+ const {summary,kind,bars,barStart,technical,x,y,barWidth,slot,paint,pointPaint,style,onSelect}=props
  const members=[...summary.members].sort(byName),radius=style.pointSize*CULTURE_RADIUS
  const swarm=!technical&&props.swarmRoom!=null&&members.length>MAX_IN_ROW
  const offsets=swarm?beeswarm(members.map(member=>y(mean(member.values)??0)),radius,props.swarmRoom!):pointOffsets(members.length,slot,kind==='ct'?radius+3:radius)
@@ -64,7 +68,7 @@ export function ConditionMarks(props:Props) {
  const room=swarm?radius*2:members.length>1?(offsets[1]-offsets[0])*.75:technical?slot:Math.min(slot,18)
  const first=members[0]
  return <g>
-  {kind==='expression'&&bars&&summary.mean!=null&&<rect data-mean={summary.mean} data-baseline-y={y(1)} x={x-barWidth/2} y={Math.min(y(1),y(summary.mean))} width={barWidth} height={Math.abs(y(1)-y(summary.mean))} data-bar-key={props.barKey} fill={paint.bar} fillOpacity={style.barOpacity} stroke={paint.outline} strokeWidth={style.outlineWidth} style={onSelect?{cursor:'pointer'}:undefined} onClick={onSelect&&first?()=>onSelect(first.run,first.sample):undefined}><title>{props.meanTitle}</title></rect>}
+  {kind==='expression'&&bars&&summary.mean!=null&&<rect data-mean={summary.mean} data-baseline-y={y(barStart)} x={x-barWidth/2} y={Math.min(y(barStart),y(summary.mean))} width={barWidth} height={Math.abs(y(barStart)-y(summary.mean))} data-bar-key={props.barKey} fill={paint.bar} fillOpacity={style.barOpacity} stroke={paint.outline} strokeWidth={style.outlineWidth} style={onSelect?{cursor:'pointer'}:undefined} onClick={onSelect&&first?()=>onSelect(first.run,first.sample):undefined}><title>{props.meanTitle}</title></rect>}
   {!swarm&&spread}
   {members.map((member,i)=><g key={`${member.run}:${member.sample}`}>
    {kind==='ct'&&<Wells member={member} x={x+offsets[i]} y={y} room={room} style={style} color={pointPaint(member)}/>}

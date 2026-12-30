@@ -2,9 +2,10 @@ import type {ReactNode} from 'react'
 import type {AnalysisResult,RawRecord} from './types'
 import type {SampleRef} from './FigureMarks'
 import type {YScale} from './logScale'
+import {SPREAD_NAME,type Spread} from './errorBars'
 import {calculationSteps,conditionStep,cycles,defaultCulture,folds,type CalculationSteps,type ConditionStep,type GeneStep} from './calculation'
 
-type Props={analyses:AnalysisResult[];selected:SampleRef|null;onSelect:(run:string,sample:string)=>void;records:RawRecord[];exclusions:Record<string,string>;scale:YScale
+type Props={analyses:AnalysisResult[];selected:SampleRef|null;onSelect:(run:string,sample:string)=>void;records:RawRecord[];exclusions:Record<string,string>;scale:YScale;spreadKind:Spread
  /** Sample name without the part that all names share. */
  short:(sample:string)=>string
  /** Whether the filters leave this culture in the chart. */
@@ -36,18 +37,19 @@ function CultureSteps({steps,short}:{steps:CalculationSteps;short:(sample:string
 }
 
 function ChartStep({step,short}:{step:ConditionStep;short:(sample:string)=>string}) {
- const log=step.scale==='log2',spread=step.sd==null?'':log?` ×/÷ ${(2**step.sd).toFixed(2)}`:` ± ${step.sd.toPrecision(2)}`
+ const log=step.scale==='log2',n=step.cultures.length,spread=step.spread==null?'':`${log?` ×/÷ ${(2**step.spread).toFixed(2)}`:` ± ${step.spread.toPrecision(2)}`} (${SPREAD_NAME[step.spreadKind]})`
  return <Step title={`${step.condition} in the chart`} formula={<><b>{folds(step.center)}</b>{spread}</>}>
-  <p>{log?'Geometric mean':'Mean'} of {step.cultures.length} culture{step.cultures.length===1?'':'s'}: {step.cultures.map(culture=>`${short(culture.sample)} ${folds(culture.foldChange)}`).join(', ')}.</p></Step>
+  <p>{log?'Geometric mean':'Mean'} of {step.cultures.length} culture{step.cultures.length===1?'':'s'}: {step.cultures.map(culture=>`${short(culture.sample)} ${folds(culture.foldChange)}`).join(', ')}.</p>
+  {step.sd!=null&&step.spread!=null&&step.spreadKind==='sem'&&<p>SEM = SD ÷ √n = {step.sd.toPrecision(2)} ÷ √{n} = {step.spread.toPrecision(2)}{log?' (in log₂ fold change)':''}.</p>}</Step>
 }
 
 /** From the qPCR wells of one culture to its dot and the line of its condition, with the scientist's own numbers. */
-export function CalculationPanel({analyses,selected,onSelect,records,exclusions,scale,short,shown,runLabel,stale}:Props) {
+export function CalculationPanel({analyses,selected,onSelect,records,exclusions,scale,spreadKind,short,shown,runLabel,stale}:Props) {
  const known=selected&&analyses.some(result=>result.run_id===selected.run&&result.samples.some(row=>row.sample===selected.sample))
  const culture=known?selected:defaultCulture(analyses),result=analyses.find(item=>item.run_id===culture?.run)
  const steps=culture&&result?calculationSteps(result,culture.sample,records,result.excluded_measurements??exclusions):null
  if(!culture||!result||!steps)return <p>No culture in this selection has a saved calculation.</p>
- const condition=conditionStep(result,culture.sample,scale,sample=>shown(result.run_id,sample))
+ const condition=conditionStep(result,culture.sample,scale,sample=>shown(result.run_id,sample),spreadKind)
  const groups=analyses.flatMap(item=>[...new Set(item.samples.flatMap(row=>item.sample_groups?.[row.sample]?[item.sample_groups[row.sample]]:[]))].map(name=>({item,name})))
  return <div className="calculation-panel">
   <label>Culture<select aria-label="Culture to explain" value={JSON.stringify([culture.run,culture.sample])} onChange={event=>{const [run,sample]=JSON.parse(event.target.value) as [string,string];onSelect(run,sample)}}>

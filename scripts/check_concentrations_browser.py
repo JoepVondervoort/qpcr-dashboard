@@ -260,7 +260,7 @@ def main():
                     page.get_by_label('Target gene', exact=True).select_option('SCN1A')
                 expect(page.locator('.comparison-table tbody tr')).to_have_count(6)
                 expect(page.locator('.comparison-table tr[data-control]')).to_have_count(3)
-                expect(page.get_by_label('Statistical approach', exact=True)).not_to_be_visible()
+                expect(page.get_by_role('region', name='Replicates and significance test', exact=True)).to_contain_text('per condition: this is n')
                 # Another dose may be chosen as the control, but never without a warning.
                 row150 = page.locator('.comparison-table select').nth(1)
                 assert '150' in row150.get_attribute('aria-label')

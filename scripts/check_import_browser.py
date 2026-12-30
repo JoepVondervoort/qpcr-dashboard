@@ -228,26 +228,26 @@ def main() -> None:
                 page.locator('.qc-action').get_by_role('button',name=re.compile(r'^Mark .*reviewed$')).click()
                 expect(page.locator('.review-note')).to_contain_text('Control trace and assignment inspected',timeout=10000)
                 assert next(f for f in detail()['quality']['flags'] if f['id']==concern['id'])['status']=='reviewed'
-                # Explicit design metadata controls the available inference model.
+                # What replicates share decides the test; the other notes are optional.
                 open_setup('Choose comparisons')
                 open_analysis_options()
                 design=page.locator('.setup-comparisons .design-panel')
                 design.get_by_label('Time measured from',exact=True).fill('transfection')
-                design.get_by_label('Experimental unit',exact=True).fill('independently transfected culture well')
-                design.get_by_label('Study design',exact=False).select_option('paired')
-                design.get_by_role('checkbox').check()
+                design.get_by_label('One replicate is',exact=True).fill('independently transfected culture well')
+                question=page.get_by_role('region',name='Replicates and significance test',exact=True)
+                question.get_by_role('radio',name=re.compile('^The same day, passage or donor')).check()
+                question.get_by_role('button',name='This is correct',exact=True).click()
+                expect(question).to_contain_text('Confirmed: paired t-test')
                 page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
+                expect(page.locator('.analysis-review-facts')).to_contain_text('Paired t-test')
                 open_setup('Choose comparisons')
-                open_analysis_options()
-                expect(page.get_by_label('Statistical approach',exact=False).locator('option[value="welch"]')).to_have_attribute('disabled','')
-                design.get_by_label('Study design',exact=False).select_option('independent')
-                design.get_by_role('checkbox').check()
+                expect(question).to_contain_text('Confirmed: paired t-test')
+                question.get_by_role('radio',name=re.compile('^Nothing specific')).check()
                 page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
-                open_setup('Choose comparisons')
-                open_analysis_options()
-                expect(page.get_by_label('Statistical approach',exact=False).locator('option[value="welch"]')).not_to_have_attribute('disabled','',timeout=10000)
+                expect(page.locator('.analysis-review-facts')).to_contain_text('Welch’s t-test')
+                assert detail()['experiment_design']['time_origin']=='transfection'
                 # A sample instance can be reassigned without changing another run's material.
                 page.get_by_role('button',name='Back to results',exact=True).click()
                 page.get_by_label('Experimental time filter',exact=True).select_option('all')
@@ -281,7 +281,7 @@ def main() -> None:
                 expect(page.locator('.rebuild-status')).to_contain_text('Recalculated 2 run(s)',timeout=25000)
                 page.get_by_role('button',name=f'Inspect {target}',exact=True).click()
                 expect(page.locator('.assay-inspector .stale-badge')).to_have_count(0)
-                page.get_by_role('button',name='Bars from 1×',exact=True).click()
+                page.get_by_role('button',name='Bars',exact=True).click()
                 chart=page.get_by_role('img',name=f'{target} · normalized expression',exact=True)
                 for bar in chart.locator('rect[data-mean]').all():
                     avg=float(bar.get_attribute('data-mean'));anchor=float(bar.get_attribute('data-baseline-y'));top=float(bar.get_attribute('y'));height=float(bar.get_attribute('height'))
@@ -459,7 +459,7 @@ def main() -> None:
                 normality_path=api+f"/api/projects/{project2['id']}/experiments/{uploaded['id']}"
                 design={'time_origin':'treatment','experimental_unit':'independent culture','design_type':'independent','confirmed':True}
                 assert page.request.patch(normality_path+'/design',data=design).ok
-                calculated=page.request.post(normality_path+'/analyze-batch',data={'target_assays':['T2','T'],'target_assay':'T','reference_assays':['R'],'baseline_samples':base_samples,'sample_groups':groups,'run_id':uploaded['runs'][0]['id'],'statistics_method':'welch','assumptions_confirmed':True})
+                calculated=page.request.post(normality_path+'/analyze-batch',data={'target_assays':['T2','T'],'target_assay':'T','reference_assays':['R'],'baseline_samples':base_samples,'sample_groups':groups,'run_id':uploaded['runs'][0]['id'],})
                 assert calculated.ok,calculated.text()
                 significant_result=calculated.json()['results'][-1]
                 adjusted=significant_result['statistics']['comparisons'][0]['adjusted_p_value'];assert adjusted<.05
@@ -470,12 +470,10 @@ def main() -> None:
                 marker=evidence_chart.locator('[data-significance-p]')
                 expect(marker).to_have_count(1)
                 assert abs(float(marker.get_attribute('data-significance-p'))-adjusted)<1e-12
-                expect(page.locator('.figure-comparisons summary')).to_contain_text('1 significant / 1 tested')
-                open_view_options()
-                page.get_by_role('checkbox',name='Show significance markers',exact=True).uncheck()
+                expect(page.locator('.figure-comparisons summary')).to_contain_text('Welch’s t-test: 1 of 1 comparison')
+                page.get_by_label('P-values in all figures',exact=True).select_option('none')
                 expect(marker).to_have_count(0)
-                page.get_by_role('checkbox',name='Show significance markers',exact=True).check()
-                page.get_by_role('button',name='Close view options',exact=True).click()
+                page.get_by_label('P-values in all figures',exact=True).select_option('p')
                 page.get_by_role('button',name='QC review',exact=True).click()
                 expect(page.locator('svg[data-probability-plot]')).to_have_count(2)
                 assert page.locator('svg[data-probability-plot]').first.locator('circle').count()==6
@@ -490,7 +488,7 @@ def main() -> None:
                 page.locator('.assay-inspector .figure-card').screenshot(path='/tmp/qpcr-significance-result.png')
                 # Plot settings preview and save manual bounds, colors and explicit dashboard defaults.
                 page.get_by_label('Export T expression',exact=True).click()
-                page.get_by_role('button',name='Bars from 1×',exact=True).click()
+                page.get_by_role('button',name='Bars',exact=True).click()
                 before_settings=page.request.get(normality_path).json();before_versions=len(page.request.get(normality_path+'/analyses').json())
                 page.get_by_role('button',name='Settings for T expression',exact=True).click()
                 settings=page.get_by_role('dialog',name='Figure settings: T',exact=True)
@@ -586,18 +584,14 @@ def main() -> None:
                 expect(settings.get_by_label('X minimum',exact=True)).to_be_enabled()
                 page.keyboard.press('Escape')
                 page.get_by_label('Experimental time filter',exact=True).select_option('all')
-                # A changed design marks the old test historical and removes its plot star.
+                # A changed design marks the old test historical and removes its p-value from the plot.
                 open_setup('Choose comparisons')
-                open_analysis_options()
-                page.get_by_label('Statistical approach',exact=True).select_option('descriptive')
-                design_panel=page.locator('.setup-comparisons .design-panel')
-                design_panel.get_by_label('Study design',exact=False).select_option('paired')
-                design_panel.get_by_role('checkbox').check()
+                page.get_by_role('region',name='Replicates and significance test',exact=True).get_by_role('radio',name=re.compile('^The same day, passage or donor')).check()
                 page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
                 page.get_by_role('button',name='Back to results',exact=True).click()
                 expect(evidence_chart.locator('[data-significance-p]')).to_have_count(0)
-                expect(page.locator('.figure-comparisons summary')).to_contain_text('Out-of-date statistics')
+                expect(page.locator('.figure-comparisons summary')).to_contain_text('P-values are out of date')
                 assert not errors, errors
                 browser.close()
                 print('PASS: per-plot axes/style; shared scales by quantity; independent sample/bar colors; live preview/cancel; clipping in exports; responsive editors; remembered colors; native drag and keyboard order; pins/search/undo; normal probability plots; Holm stars and stale suppression; compact/proportional axes; control label outside plot; all-gene grid and sample filters; 600 dpi PNG/SVG/PDF; experiment library, search/status/sort, duplicate upload notice, raw cell context, bulk sample editing, mobile cards; review-first overview; QC survives filters; exclusion preview and audit; missing-run coverage; per-run identities; stale/rebuild; explicit design; 1x figures; physical SVG/data/methods/PDF exports; responsive workspace; no browser errors.')

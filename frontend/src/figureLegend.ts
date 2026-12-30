@@ -1,10 +1,10 @@
 /** The text under a published figure: what every mark means, against what, and how many cultures. */
-import {MIN_SPREAD_N,showsSpread,type ErrorBars} from './plotOptions'
+import {SPREAD_NAME,showsSpread,spreadFrom,type ErrorBars,type Spread} from './errorBars'
 import type {YScale} from './logScale'
 import {OWN_CONTROL} from './comparisonOrder'
 
 export type Count={label:string;n:number}
-export type LegendFacts={gene:string;kind:'ct'|'expression';scale:YScale;bars:boolean;timed:boolean;counts:Count[];errorBars:ErrorBars
+export type LegendFacts={gene:string;kind:'ct'|'expression';scale:YScale;bars:boolean;timed:boolean;counts:Count[];errorBars:ErrorBars;spread:Spread
  /** What 1× is; sameGroup when each condition is compared with the control in its own bracket. */
  control:string;sameGroup:boolean;pairs?:string[];references:string[];shared:string
  threshold:number|null;markers:string[];cautions:string[]
@@ -28,8 +28,9 @@ export function culturesText(counts:Count[],timed:boolean):string {
 
 /** What the error bars are, or why there are none. */
 export function errorBarText(counts:number[],mode:ErrorBars,spread:string):string {
- if(mode==='never'||!counts.length)return ''
- const least=mode==='always'?2:MIN_SPREAD_N,drawn=counts.filter(n=>showsSpread(n,mode)).length
+ const least=spreadFrom(mode)
+ if(least==null||!counts.length)return ''
+ const drawn=counts.filter(n=>showsSpread(n,mode)).length
  if(!drawn)return `No error bars: no condition has ${least} cultures.`
  return `Error bars: ${spread}${drawn<counts.length?`, only for conditions with at least ${least} cultures`:''}.`
 }
@@ -41,11 +42,11 @@ function subject({kind,control,sameGroup,references}:LegendFacts):string {
 }
 
 export function figureLegend(facts:LegendFacts):string {
- const {gene,kind,scale,bars,timed,counts,errorBars,wells}=facts,log=kind==='expression'&&scale==='log2'
+ const {gene,kind,scale,bars,timed,counts,errorBars,spread,wells}=facts,log=kind==='expression'&&scale==='log2'
  const centre=log?'geometric mean':'mean'
  const marks=wells!=null?[`Each dot is one qPCR well (${wells} well${wells===1?'':'s'}).`]:[
   `Each dot is one culture (biological replicate), the mean of its qPCR wells${kind==='ct'?', which are the small dots':''}.`,
-  `${bars&&kind==='expression'?'Bars':'Horizontal lines'}: ${centre}.`,errorBarText(counts.map(count=>count.n),errorBars,log?'geometric SD (×/÷)':'SD'),
+  `${bars&&kind==='expression'?'Bars':'Horizontal lines'}: ${centre}${bars&&kind==='expression'?`, starting at ${log?'1×':'0'}`:''}.`,errorBarText(counts.map(count=>count.n),errorBars,log?`geometric ${SPREAD_NAME[spread]} (×/÷)`:SPREAD_NAME[spread]),
   timed&&!bars?'Lines connect the means, not paired cultures.':'',culturesText(counts,timed)]
  return [`${gene}.`,subject(facts),...marks,
   kind==='expression'?'Dashed line: 1×, the control.':'',facts.threshold!=null?`Dotted line: ${facts.threshold}× effect threshold.`:'',log?'The y-axis is logarithmic (log₂).':'',

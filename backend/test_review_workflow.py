@@ -71,21 +71,22 @@ def test_same_name_on_two_runs_has_independent_time_and_unit_identity(tmp_path,m
     assert len({r['measurement_id'] for r in updated['raw_records']})==len(updated['raw_records'])
 
 
-@pytest.mark.parametrize('design',['unknown','paired','blocked','repeated'])
-def test_unsupported_or_unconfirmed_design_never_runs_independent_inference(tmp_path,monkeypatch,design):
+@pytest.mark.parametrize('design',['unknown','paired','none','blocked','repeated'])
+def test_welch_p_values_are_never_shown_for_another_answer(tmp_path,monkeypatch,design):
     api,project,experiment=prepare_batch_experiment(tmp_path,monkeypatch)
     data=api.ExperimentDesign(design_type=design,time_origin='transfection',experimental_unit='culture well',confirmed=design!='unknown')
     api.update_experiment_design(project['id'],experiment['id'],data)
-    with pytest.raises(HTTPException) as error:api.analyze_experiment(project['id'],experiment['id'],request(api,experiment,statistics_method='welch',assumptions_confirmed=True))
-    assert error.value.status_code==422
-    descriptive=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment))
-    assert descriptive['statistics']['tested_comparison_count']==0
+    forced=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment,statistics_method='welch'))
+    assert forced['statistics']['waiting'] and all(c['p_value'] is None for c in forced['statistics']['comparisons'])
+    derived=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment))
+    assert derived['statistics']['method']=={'unknown':'welch','paired':'paired'}.get(design,'descriptive')
+    assert bool(derived['statistics'].get('waiting'))==(design=='unknown')
 
 
 def test_confirmed_independent_design_supports_explicit_welch_test(tmp_path,monkeypatch):
     api,project,experiment=prepare_batch_experiment(tmp_path,monkeypatch)
     api.update_experiment_design(project['id'],experiment['id'],api.ExperimentDesign(design_type='independent',time_origin='transfection',experimental_unit='independently transfected culture well',confirmed=True))
-    result=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment,statistics_method='welch',assumptions_confirmed=True))
+    result=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment,statistics_method='welch'))
     assert result['statistics']['tested_comparison_count']==2
     assert result['experiment_design']['confirmed']
     assert result['profile_id']
@@ -116,7 +117,9 @@ def test_repeated_biological_unit_ids_are_not_independent_observations(tmp_path,
     api.update_experiment_design(project['id'],experiment['id'],api.ExperimentDesign(time_origin='transfection',experimental_unit='donor',design_type='independent',confirmed=True))
     run=experiment['runs'][0]['id']
     api.update_sample_instances(project['id'],experiment['id'],{sample_instance_id(run,name):api.SampleAnnotation(condition='drug',series='drug',biological_unit_id='same-donor') for name in ['drug.1','drug.2']})
-    with pytest.raises(HTTPException,match='biological-unit ID'):api.analyze_experiment(project['id'],experiment['id'],request(api,experiment,statistics_method='welch',assumptions_confirmed=True))
+    result=api.analyze_experiment(project['id'],experiment['id'],request(api,experiment))
+    drug=next(c for c in result['statistics']['comparisons'] if c['condition']=='drug')
+    assert drug['status']=='not_tested' and 'share biological unit same-donor' in drug['reason']
 
 
 def test_rebuild_preserves_custom_groups_until_mapping_changes(tmp_path,monkeypatch):

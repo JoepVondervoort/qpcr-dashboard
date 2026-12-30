@@ -33,6 +33,12 @@ export function observation(sample: string, run: string, runName: string, metada
     category: metadata.timepoint == null ? withConcentration(metadata.condition,metadata.concentration_nm) : `${metadata.time_unit}:${metadata.timepoint}`,
     categoryLabel: categoryLabel(metadata), time: metadata.timepoint, unit: metadata.time_unit, values, source, replicate: metadata.replicate}
 }
+/** The number of cultures with a value at each place of a figure; wells without a sample name are no cultures. */
+export function culturesPerPlace(points:Observation[]):number[] {
+  const counts=new Map<string,number>()
+  for(const {unnamed,values,series,category} of points)if(!unnamed&&values.length){const place=JSON.stringify([series,category]);counts.set(place,(counts.get(place)??0)+1)}
+  return [...counts.values()]
+}
 export function latestAnalyses<T extends {run_id: string; target_assay: string}>(results: T[]): T[] {
   const seen = new Set<string>()
   return results.filter(result => { const key = `${result.run_id}\u0000${result.target_assay}`; if (seen.has(key)) return false; seen.add(key); return true })

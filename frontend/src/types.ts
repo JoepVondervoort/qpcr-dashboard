@@ -3,7 +3,7 @@ import type { AnalysisSetupDraft } from './setupSamples'
 
 export type SampleMetadata = { cell_line?: string|null; confluency?: string|null; concentration_nm?: number|null; condition: string; series: string; timepoint: number | null; time_unit: 'day' | 'hour'; replicate: string; biological_unit_id?: string; role?: 'biological'|'technical_control'|null }
 
-export type ExperimentDesign = {time_origin: string; design_type: 'unknown'|'independent'|'paired'|'blocked'|'repeated'; experimental_unit: string; confirmed: boolean; reference_validation_note: string; efficiency_note: string}
+export type ExperimentDesign = {time_origin: string; design_type: 'unknown'|'independent'|'paired'|'none'|'blocked'|'repeated'; experimental_unit: string; confirmed: boolean; reference_validation_note: string; efficiency_note: string}
 export type QualityFlag = {id:string; kind:'control_signal'|'technical_spread'; run_id:string; plate?:string|null; sample:string; sample_instance_id:string; assay:string; message:string; range:number|null; status:'needs_review'|'reviewed'; review?:{reason:string;at:string}; measurements:(RawRecord & {excluded_reason?:string})[]}
 export type Quality = {flags:QualityFlag[];unresolved_count:number;reviewed_count:number;spread_threshold:number;policy:string}
 export type QualityChange = {decisions?:Record<string,{reason:string}>;measurement_exclusions?:Record<string,string>;spread_threshold?:number;note?:string}
@@ -135,7 +135,7 @@ export type AnalysisType = 'expression'|'reference_stability'
 /** What the experiment measures. Expression until the scientist answers; a suggestion explains why the app asks. */
 export type AnalysisTypeState = {type:AnalysisType; confirmed:boolean; stability_genes:string[]|null; suggestion:{type:AnalysisType;reasons:string[]}|null}
 
-export type LibrarySummary = {analysis_type?:AnalysisType;analysis_type_question?:boolean;assay_count:number;biological_sample_count:number;unresolved_count:number;unresolved_findings?:number;layout_issue_count?:number;reviewed_count:number;design_confirmed:boolean;analysis_state:"needs_recalculation"|"partial"|"saved"|"not_calculated";saved_result_count:number;outdated_result_count:number;gene_results?:GeneResult[]}
+export type LibrarySummary = {analysis_type?:AnalysisType;analysis_type_question?:boolean;assay_count:number;biological_sample_count:number;unresolved_count:number;unresolved_findings?:number;layout_issue_count?:number;reviewed_count:number;/** Fold changes are there, but nobody confirmed the replicates yet. */p_values_wait:boolean;analysis_state:"needs_recalculation"|"partial"|"saved"|"not_calculated";saved_result_count:number;outdated_result_count:number;gene_results?:GeneResult[]}
 
 export type Experiment = {
   analysis_setup_drafts?:Record<string,AnalysisSetupDraft>

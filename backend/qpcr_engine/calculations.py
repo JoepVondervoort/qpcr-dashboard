@@ -55,7 +55,6 @@ def summarize_results(
     sample_groups: dict[str, str] | None = None,
     hit_threshold: float = 1.5,
     statistics_method: str = "descriptive",
-    assumptions_confirmed: bool = False,
     excluded_samples: list[str] | None = None,
     technical_control_samples: list[str] | None = None,
     excluded_measurements: dict[str, str] | None = None,
@@ -220,11 +219,12 @@ def summarize_results(
                          for s, g in (sample_groups or {}).items() if s not in technical and s not in excluded}
     # Time points before a later baseline keep their condition in the saved setup but have no fold change to test.
     tested_groups = {s: g for s, g in biological_groups.items() if s not in before}
-    statistics = summarize_groups(rows, tested_groups, effective, hit_threshold, statistics_method, assumptions_confirmed,
+    statistics = summarize_groups(rows, tested_groups, effective, hit_threshold, statistics_method,
                                   f"All conditions of this gene {FAMILIES[plan.mode]}",
-                                  chosen_controls=[s for controls in plan.controls.values() for s in controls], own_controls=plan.mode == "condition")
+                                  chosen_controls=[s for controls in plan.controls.values() for s in controls], own_controls=plan.mode == "condition",
+                                  sample_metadata=sample_metadata)
     return {
-        "method_version": "3.3",
+        "method_version": "3.4",
         "baseline_matching": plan.mode,
         # Under the labels of this result, which name a dose the scientist recorded separately.
         "comparison_controls": {biological_groups[s]: comparison_controls[g] for s, g in (sample_groups or {}).items()

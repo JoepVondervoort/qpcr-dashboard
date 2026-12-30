@@ -38,10 +38,10 @@ test('every saved calculation can be found again, also those of the first versio
 })
 
 test('everything to check is one list, most urgent first',()=>{
- const base={staleCount:0,resultCount:4,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]}
+ const base={staleCount:0,resultCount:4,qcFindings:0,draftDirty:false,confounded:false,mixedRoles:[]}
  const calm=dashboardStatus(base)
  assert.equal(calm.level,'ok');assert.equal(calm.items.length,0);assert.match(calm.headline,/nothing to check/i)
- const busy=dashboardStatus({...base,staleCount:4,qcFindings:7,designConfirmed:false,draftDirty:true,confounded:true})
+ const busy=dashboardStatus({...base,staleCount:4,qcFindings:7,pValues:'question',draftDirty:true,confounded:true})
  assert.equal(busy.level,'action');assert.equal(busy.headline,'5 things to check');assert.equal(busy.items[0].id,'stale');assert.match(busy.items[0].text,/out of date/i)
  assert.deepEqual(busy.items.map(item=>item.level),['action','review','review','info','info'])
  assert.match(dashboardStatus({...base,staleCount:1}).items[0].text,/1 of 4/)
@@ -50,10 +50,16 @@ test('everything to check is one list, most urgent first',()=>{
 })
 
 test('assumed replicates are checked before QC, because they set n',()=>{
- const status=dashboardStatus({staleCount:0,resultCount:2,qcFindings:1,designConfirmed:false,draftDirty:false,confounded:false,mixedRoles:[],replicates:'3 cultures × 4 qPCR wells per condition',numbered:true})
- assert.deepEqual(status.items.map(item=>item.id),['replicates','numbered','qc','design'])
+ const status=dashboardStatus({staleCount:0,resultCount:2,qcFindings:1,pValues:'question',draftDirty:false,confounded:false,mixedRoles:[],replicates:'3 cultures × 4 qPCR wells per condition',numbered:true})
+ assert.deepEqual(status.items.map(item=>item.id),['replicates','numbered','qc'])
+ const base={staleCount:0,resultCount:2,qcFindings:0,draftDirty:false,confounded:false,mixedRoles:[]}
+ const question=dashboardStatus({...base,pValues:'question'}).items
+ assert.deepEqual(question.map(item=>item.id),['replicates']);assert.match(question[0].text,/P-values wait/)
+ // Out-of-date results are calculated again anyway; otherwise the new answer asks for it.
+ assert.deepEqual(dashboardStatus({...base,pValues:'recalculate'}).items.map(item=>item.id),['test'])
+ assert.deepEqual(dashboardStatus({...base,staleCount:2,pValues:'recalculate'}).items.map(item=>item.id),['stale'])
  assert.match(status.items[0].text,/3 cultures × 4 qPCR wells/)
- const shared=dashboardStatus({staleCount:0,resultCount:2,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[],sharedNames:2})
+ const shared=dashboardStatus({staleCount:0,resultCount:2,qcFindings:0,draftDirty:false,confounded:false,mixedRoles:[],sharedNames:2})
  assert.match(shared.items[0].text,/2 sample names/)
 })
 

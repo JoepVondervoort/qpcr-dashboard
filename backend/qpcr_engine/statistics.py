@@ -1,28 +1,21 @@
 """Biological-sample inference; technical wells never enter tests as replicates."""
 from __future__ import annotations
 
-import math
 from statistics import mean, stdev
 from typing import Any
 
 import scipy
-from scipy import stats
 
-DESCRIPTIVE_REASON = "Descriptive mode: confirm the study design before choosing inference."
+from .normality import normality
+from .sample_metadata import infer_sample_metadata
+from .significance import METHODS, NO_TEST, PAIRED, WELCH, Culture, paired_test, welch_test
 
-
-def normality(values: list[float]) -> dict[str, Any]:
-    if len(values) < 3:
-        return {"status": "not_assessable", "p_value": None, "reason": "Shapiro–Wilk needs at least three cultures."}
-    if len(set(values)) == 1:
-        return {"status": "not_assessable", "p_value": None, "reason": "Constant observations do not support a normality assessment."}
-    if len(values) > 5000:
-        return {"status": "not_assessable", "p_value": None, "reason": "Shapiro–Wilk p-values are not supported here above 5000 observations."}
-    result = stats.shapiro(values)
-    (theoretical, observed), (slope, intercept, correlation) = stats.probplot(values, dist="norm", fit=True)
-    probability_plot = {"theoretical": theoretical.tolist(), "observed": observed.tolist(),
-                        "slope": float(slope), "intercept": float(intercept), "r_squared": float(correlation**2)}
-    return {"status": "assessed", "probability_plot": probability_plot, "p_value": float(result.pvalue), "reason": "A large p-value does not establish normality; small samples have limited diagnostic power."}
+_TESTS = {WELCH: welch_test, PAIRED: paired_test}
+DESCRIPTIVE_REASON = "No significance test was chosen for this experiment."
+# With the text of results that were saved by earlier versions.
+# Marks a warning that is about the differences of a paired test.
+BETWEEN_PAIRS = "differences between the pairs"
+NO_TEST_REASONS = (DESCRIPTIVE_REASON, "Descriptive mode: confirm the study design before choosing inference.")
 
 
 def holm(p_values: list[float]) -> list[float]:
@@ -35,18 +28,38 @@ def holm(p_values: list[float]) -> list[float]:
     return adjusted
 
 
+def _cultures(rows: list[dict[str, Any]], metadata: dict[str, dict[str, Any]] | None) -> list[Culture]:
+    """The cultures with a ΔCt; without annotations the replicate number comes from the name."""
+    def annotation(sample: str) -> dict[str, Any]:
+        return (metadata or {}).get(sample) or infer_sample_metadata(sample)
+    return [Culture(row["sample"], row["delta_ct"], annotation(row["sample"]).get("replicate") or "", annotation(row["sample"]).get("biological_unit_id") or "")
+            for row in rows if row["delta_ct"] is not None]
+
+
+def _normality_warnings(groups: list[dict[str, Any]], comparisons: list[dict[str, Any]], method: str) -> list[str]:
+    """A paired test assumes normal differences between partners; Welch's test assumes normal conditions."""
+    checked = [(f"{c['condition']}, {BETWEEN_PAIRS}", c["difference_normality"], len(c["pairs"])) for c in comparisons if "difference_normality" in c] \
+        if method == PAIRED else [(g["condition"], g["normality"], g["n"]) for g in groups]
+    found = []
+    for name, assessed, n in checked:
+        if assessed["p_value"] is not None and assessed["p_value"] < 0.05:
+            found.append(f"{name}: Shapiro–Wilk indicates departure from normality. Look at the values before you rely on the t-test.")
+        if n < 3:
+            found.append(f"{name}: fewer than three complete {'pairs' if method == PAIRED else 'cultures'}; normality cannot be assessed and a test is exploratory.")
+    return found
+
+
 def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], baselines: list[str],
-                     threshold: float, method: str, confirmed: bool, family: str, *, chosen_controls: list[str] | None = None,
-                     own_controls: bool = False) -> dict[str, Any]:
+                     threshold: float, method: str, family: str, *, chosen_controls: list[str] | None = None,
+                     own_controls: bool = False, sample_metadata: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """Summaries and tests per condition.
 
     baselines define 1×; chosen_controls also names controls that could not (a failed control is still no treatment).
     With own_controls, a condition that is its own control stays one when a replicate is left out of its average.
+    sample_metadata says which replicate, and which biological unit, every culture is.
     """
-    if method not in {"descriptive", "welch"}:
-        raise ValueError("Supported statistics modes are descriptive and welch; paired/repeated designs require a different model.")
-    if method == "welch" and not confirmed:
-        raise ValueError("Confirm that the cultures are independent, and the distribution assumptions, before requesting Welch tests.")
+    if method not in METHODS:
+        raise ValueError("Choose Welch’s t-test, the paired t-test or no test.")
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         label = assignments.get(row["sample"], "").strip()
@@ -92,28 +105,9 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         problem = members[0].get("comparison_problem")
         if problem:
             comparison["reason"] = problem
-        elif method == "welch":
-            comparison["reason"] = "At least two complete cultures per condition are required."
-            if len(values)>=2 and len(controls)>=2:
-                if len(set(values)) == 1 and len(set(controls)) == 1:
-                    comparison["reason"] = "Both groups have zero variance; a t-test is not estimable."
-                else:
-                    result = stats.ttest_ind(values, controls, equal_var=False, alternative="two-sided")
-                    ci = result.confidence_interval(confidence_level=0.95)
-                    if all(math.isfinite(float(x)) for x in [result.statistic, result.pvalue, result.df, ci.low, ci.high]):
-                        comparison.update(status="tested", reason="Exploratory with small n; assumptions are researcher-confirmed, not established by a normality p-value.",
-                                          p_value=float(result.pvalue), statistic=float(result.statistic), df=float(result.df),
-                                          delta_ct_difference=mean(values)-mean(controls),
-                                          delta_ct_ci=[float(ci.low), float(ci.high)],
-                                          ratio_of_geometric_means=2**(-(mean(values)-mean(controls))))
+        elif method != NO_TEST:
+            comparison.update(_TESTS[method](_cultures(valid, sample_metadata), _cultures([by_sample[s] for s in group_baseline], sample_metadata)))
         comparisons.append(comparison)
-    diagnostic_warnings = []
-    for group in summaries:
-        p = group["normality"]["p_value"]
-        if p is not None and p < 0.05:
-            diagnostic_warnings.append(f"{group['condition']}: Shapiro–Wilk indicates departure from normality. Review the model before interpreting t-test results.")
-        if group["n"] < 3:
-            diagnostic_warnings.append(f"{group['condition']}: fewer than three complete cultures; normality cannot be assessed and inferential results are exploratory.")
     tested = [c for c in comparisons if c["status"] == "tested"]
     # Include every planned comparison in family size, even if some are not estimable.
     adjusted = holm([c["p_value"] if c["status"] == "tested" else 1.0 for c in comparisons])
@@ -123,9 +117,8 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
     return {"method": method, "software": f"SciPy {scipy.__version__}", "alpha": 0.05,
             "adjustment": "Holm", "family": family,
             "planned_comparison_count": len(comparisons), "tested_comparison_count": len(tested),
-            "design_confirmed": confirmed, "control_normality": {"status": "not_assessable", "p_value": None, "reason": "The controls of different comparisons are checked separately, never pooled; see each control above."} if separate_controls else normality(all_controls),
+            "control_normality": {"status": "not_assessable", "p_value": None, "reason": "The controls of different comparisons are checked separately, never pooled; see each control above."} if separate_controls else normality(all_controls),
             "groups": summaries, "comparisons": comparisons,
-            "warnings": diagnostic_warnings + ["The qPCR wells of a culture are averaged first and never counted as separate replicates.",
-                         "These comparisons do not support paired, repeated-measure, nested or multi-factor designs.",
+            "warnings": _normality_warnings(summaries, comparisons, method) + ["The qPCR wells of a culture are averaged first and never counted as separate replicates.",
                          "Confidence intervals are individual 95% intervals on Delta Ct differences, not simultaneous intervals.",
                          "Fold-change threshold crossing and statistical evidence are separate assessments."]}

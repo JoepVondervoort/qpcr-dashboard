@@ -82,6 +82,7 @@
 .stale-note { margin:0; padding:10px 12px; border-radius:var(--radius); background:var(--warn-soft); border:1px solid var(--rule-strong); color:var(--warn); font-size:var(--text-sm); }
 .statistics-picker .stale-note { flex-basis:100%; }
 .statistics-results { display:grid; gap:12px; }
+.tested-pairs { display:block; margin-top:3px; color:var(--muted); }
 .statistics-results h3 { margin:6px 0 0; font-size:var(--text-lg); }
 .statistics-results p { margin:0; font-size:var(--text-sm); line-height:1.6; }
 .condition-card h4 { margin:0 0 6px; font-size:var(--text-sm); }

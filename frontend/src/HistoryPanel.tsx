@@ -1,5 +1,6 @@
 import type {Run} from './types'
 import {ExcelDownload} from './ExcelDownload'
+import {TEST_NAME} from './significance'
 import {groupAnalysisVersions,type VersionEntry} from './historyGroups'
 
 const runLabel=(runs:Run[],id:string)=>runs.find(run=>run.id===id)?.name??id
@@ -15,7 +16,7 @@ export function HistoryPanel({experiment,versions,runs,exportPath,latestCsv,onOp
     <td>{runLabel(runs,group.run_id)}</td>
     <td><details><summary>{group.entries.length===1?group.entries[0].result.target_assay:`${group.entries.length} genes`}</summary><ul className="history-genes">{group.entries.map(entry=><li key={entry.id}><button className="text-button" onClick={()=>onOpen(entry)}>{entry.result.target_assay}</button><a href={`${exportPath}/analyses/${entry.id}/export.json`} aria-label={`Download ${entry.result.target_assay} results and settings as JSON`}>JSON</a></li>)}</ul></details></td>
     <td>Reference genes {group.references.join(', ')||'—'} · {group.baselineCount} control culture{group.baselineCount===1?'':'s'}</td>
-    <td>{group.method==='welch'?'Welch + Holm':group.method==='descriptive'?'Descriptive':group.method}</td>
+    <td>{TEST_NAME[group.method]??(group.method==='descriptive'?'No test':group.method)}</td>
     <td><ExcelDownload path={exportPath} experiment={experiment} calculation={{key:group.key,savedAt:group.created_at}} label="Excel" className="text-button" ariaLabel={`Download the calculation of ${group.created_at.slice(0,10)} ${group.created_at.slice(11,16)} UTC as Excel`}/></td>
    </tr>)}
   </tbody></table></div>}

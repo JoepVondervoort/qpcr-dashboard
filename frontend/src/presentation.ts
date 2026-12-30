@@ -1,5 +1,6 @@
 import {cleanAxes,cleanStyle,defaultPlotOptions,type PlotOptions,type PlotOverride} from './plotOptions'
 import {FIGURE_THEMES,type FigureThemeName} from './figureTheme'
+import {SIGNIFICANCE_CHOICES,type Significance} from './significance'
 /**
  * Checked in this order with a palette validator: every pair of the first five differs clearly for normal vision and for
  * red-green color blindness, and each color has at least 3:1 contrast on white. Check again after changing one.
@@ -11,8 +12,8 @@ export const palettes = {
 } as const
 /** Raised when a default changes, so that settings stored with the old default follow the new one. */
 const LOOK=2
-export type Presentation={/** Which defaults these settings were saved with. */look:number;/** Notes under exported figures; without them the file holds the figure only. */exportNotes:boolean;figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];showSignificance:boolean;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
-export const defaultPresentation=():Presentation=>({look:LOOK,exportNotes:false,figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],showSignificance:true,plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
+export type Presentation={/** Which defaults these settings were saved with. */look:number;/** Fold changes as bars instead of dots with a line. */bars:boolean;/** Notes under exported figures; without them the file holds the figure only. */exportNotes:boolean;figureTheme:FigureThemeName;palette:keyof typeof palettes;colors:Record<string,string>;order:string[];favorites:string[];/** How p-values are written in the figures. */significance:Significance;plotDefaults:{ct:PlotOptions;expression:PlotOptions};plotOverrides:Record<string,PlotOverride>}
+export const defaultPresentation=():Presentation=>({look:LOOK,bars:false,exportNotes:false,figureTheme:'screen',palette:'classic',colors:{},order:[],favorites:[],significance:'p',plotDefaults:{ct:defaultPlotOptions(),expression:defaultPlotOptions()},plotOverrides:{}})
 export function readPresentation(value:unknown):Presentation {
  const base=defaultPresentation()
  if(!value||typeof value!=='object')return base
@@ -22,10 +23,13 @@ export function readPresentation(value:unknown):Presentation {
  if(input.colors&&typeof input.colors==='object')base.colors=Object.fromEntries(Object.entries(input.colors).filter(([key,color])=>key&&typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color)))
  const names=(value:unknown)=>Array.isArray(value)?[...new Set(value.filter((v):v is string=>typeof v==='string'))]:[]
  base.order=names(input.order);base.favorites=names(input.favorites)
+ if(typeof input.bars==='boolean')base.bars=input.bars
  if(typeof input.exportNotes==='boolean')base.exportNotes=input.exportNotes
  // Dots were hollow by default before: that was never a choice, so it follows the new default.
  const styleOf=(style:unknown)=>cleanStyle(input.look===LOOK||!style||typeof style!=='object'?style:{...style,pointFilled:true})
- if(typeof input.showSignificance==='boolean')base.showSignificance=input.showSignificance
+ // Saved before there was a choice of marks: only "no markers" was a choice of its own.
+ if(Object.hasOwn(SIGNIFICANCE_CHOICES,String(input.significance)))base.significance=input.significance!
+ else if((input as {showSignificance?:unknown}).showSignificance===false)base.significance='none'
  if(input.plotDefaults)for(const kind of ['ct','expression'] as const){const value=input.plotDefaults[kind];if(value)base.plotDefaults[kind]={axes:cleanAxes(value.axes),style:styleOf(value.style)}}
  if(input.plotOverrides&&typeof input.plotOverrides==='object')base.plotOverrides=Object.fromEntries(Object.entries(input.plotOverrides).filter(([,v])=>v&&typeof v==='object').map(([key,v])=>[key,{...(v.axes?{axes:cleanAxes(v.axes)}:{}),...(v.style?{style:styleOf(v.style)}:{})}]))
  return base
@@ -61,6 +65,13 @@ export function setSharedY(presentation:Presentation,kind:'ct'|'expression',shar
  return {...presentation,
   plotDefaults:{...presentation.plotDefaults,[kind]:{...presentation.plotDefaults[kind],axes:{...presentation.plotDefaults[kind].axes,sharedY}}},
   plotOverrides:Object.fromEntries(Object.entries(presentation.plotOverrides).map(([key,value])=>[key,key.startsWith(prefix)&&value.axes?{...value,axes:{...value.axes,sharedY}}:value]))}
+}
+
+/** Changes the error bars of every figure, also of plots with a style of their own. */
+export function setErrorBars(presentation:Presentation,change:(style:PlotOptions['style'])=>PlotOptions['style']):Presentation {
+ const {ct,expression}=presentation.plotDefaults
+ return {...presentation,plotDefaults:{ct:{...ct,style:change(ct.style)},expression:{...expression,style:change(expression.style)}},
+  plotOverrides:Object.fromEntries(Object.entries(presentation.plotOverrides).map(([key,value])=>[key,value.style?{...value,style:change(value.style)}:value]))}
 }
 
 export function resetPlotColors(presentation:Presentation):Presentation {

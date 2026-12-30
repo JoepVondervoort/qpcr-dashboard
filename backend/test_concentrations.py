@@ -72,7 +72,7 @@ def test_changing_other_dose_controls_cannot_change_50nm_results():
 
 
 def test_welch_uses_two_matching_controls_and_holm_covers_all_doses():
-    result = calculate(statistics_method='welch', assumptions_confirmed=True)
+    result = calculate(statistics_method='welch')
     contrasts = result['statistics']['comparisons']
     assert len(contrasts) == 3
     assert all(c['control_n'] == 2 and c['n'] == 2 for c in contrasts)

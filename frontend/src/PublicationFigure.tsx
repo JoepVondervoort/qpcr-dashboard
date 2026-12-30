@@ -6,7 +6,8 @@ import {ConditionMarks,type SampleRef} from './FigureMarks'
 import {MAX_TIME_SLOT,TIME_DOT_SLOT,edgeRoom,flowLegend,resolveTimeSpacing,seriesDodge,spreadLabels,titleLines,wrapText,type TimeSpacing} from './figureLayout'
 import {defaultPresentation,seriesColor,effectivePlotOptions,plotKey,type Presentation} from './presentation'
 import {PlotSettings} from './PlotSettings'
-import {MIN_SPREAD_N,axisErrors,barKey,colorGroup,colorGroups,sampleColorKey,showsSpread,type ColorBy,type ColorGroup,type PlotOptions} from './plotOptions'
+import {MIN_SPREAD_N,SPREAD_NAME,drawnExtent,holdsBackTwo,showsSpread} from './errorBars'
+import {axisErrors,barKey,colorGroup,colorGroups,sampleColorKey,type ColorBy,type ColorGroup,type PlotOptions} from './plotOptions'
 import {foldSummary,foldTickLabel,log2AxisTicks,log2Domain} from './logScale'
 import {figureFrame,figureTheme} from './figureTheme'
 import {conditionAxis,labelPlan} from './conditionAxis'
@@ -16,13 +17,15 @@ import {saveFile} from './download'
 import {figureLegend} from './figureLegend'
 import {useElementWidth} from './useElementWidth'
 import {usePrinting} from './usePrinting'
-import {formatP} from './statisticsText'
+import {MARK_ROOM,STAR_KEY,isStars,markShare,markText,significanceLegend} from './significance'
 import type {Evidence} from './resultEvidence'
 const compact = (v: number) => Number(v.toPrecision(3)).toString()
 /** Approximate rendered width of sans-serif text in SVG user units. */
 const textWidth = (text: string, size: number) => text.length*size*.56
 /** Controls are quiet, so the treated conditions carry the color. */
 const CONTROL_GREY='#7d8b90'
+/** The width of one condition that a short p-value needs beside another one. */
+const MARK_SLOT=40
 /** full: titles, legend and axis titles (inspector and every export). panel: axes only, for grids with a shared legend. */
 type Chrome = 'full'|'panel'
 type LegendItem={key:string;label:string;color:string;/** Dots stand for conditions, a line for a series over time. */dot?:boolean}
@@ -31,8 +34,10 @@ const TURN_X=.77,TURN_Y=.65,LINE=15
 
 const UNNAMED_NOTE='Each dot is one qPCR well. No mean or n: the wells have no sample name yet'
 const visibleNames=(categories:ReturnType<typeof figureCategories>)=>categories.map(({key,label,control,isControl})=>({key,label,control,isControl}))
-export function PublicationFigure({title, subtitle, observations, kind, bars=false, threshold, technical=false, missing=0, omitted=0,references=[],emptyMessage,footer,timeAxisLabel='Time after transfection',colorDomain=[],preset='double',fixedDomain,reviewNote='',methods={},timeSpacing='auto',compactDisplay=false,presentation=defaultPresentation(),evidence=[],sharedRange,sharedLogRange,colorDomains,onOptionsChange,onInherit,labelFor=label=>label,toolbar,status,panelNotes='print',selected,onSelectSample}: {
+export function PublicationFigure({title, subtitle, observations, kind, bars=false, threshold, technical=false, missing=0, omitted=0,references=[],emptyMessage,footer,timeAxisLabel='Time after transfection',colorDomain=[],preset='double',fixedDomain,reviewNote='',methods={},timeSpacing='auto',compactDisplay=false,presentation=defaultPresentation(),evidence=[],sharedRange,sharedLogRange,colorDomains,onOptionsChange,onInherit,onShowErrorBars,labelFor=label=>label,toolbar,status,panelNotes='print',selected,onSelectSample}: {
   title: string; subtitle: string; observations: Observation[]; kind: 'ct'|'expression'; bars?: boolean; threshold?: number; technical?: boolean; missing?: number; omitted?: number; /** Reference genes of the fold changes. */references?: string[]; emptyMessage?: string; footer?: ReactNode; timeAxisLabel?: string; colorDomain?: string[]; preset?: 'single'|'double'; fixedDomain?: [number,number]; reviewNote?: string; methods?:Record<string,unknown>;timeSpacing?:TimeSpacing;compactDisplay?:boolean;presentation?:Presentation;evidence?:Evidence[];sharedRange?:[number,number];sharedLogRange?:[number,number];colorDomains?:Partial<Record<ColorBy,ColorGroup[]>>;onOptionsChange?:(options:PlotOptions,scope:'plot'|'axes'|'style')=>void;onInherit?:()=>void;labelFor?:(label:string)=>string
+  /** Draws the error bars of conditions with two cultures as well. */
+  onShowErrorBars?: ()=>void
   toolbar?: ReactNode; status?: ReactNode
   /** The culture whose calculation is open, and how to open another one. */
   selected?: SampleRef|null; onSelectSample?: (run:string,sample:string)=>void
@@ -67,15 +72,15 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
     const base=category&&quiet(members[0])?CONTROL_GREY:group?colorFor(group,style.colorBy):color(seriesIndex),chosen=group?style.groups[group]?.outline:undefined
     return {bar:style.barColors[barKey(series[seriesIndex].key,category)]??(group?style.groups[group]?.bar:undefined)??base,outline:chosen??base,line:chosen??(temporal?base:theme.ink)}
   }
-  const markers=presentation.showSignificance?evidence.filter(entry=>entry.mark&&entry.series&&entry.category):[]
+  const markers=presentation.significance==='none'?[]:evidence.filter(entry=>entry.p!=null&&entry.series&&entry.category)
   // Expression may use a log2 axis: values are transformed before positioning, labels stay in fold change.
   const logY=kind==='expression'&&axes.yScale==='log2'
   const toAxis=(value:number)=>logY?Math.log2(Math.max(value,1e-12)):value
   const summaries = series.flatMap(s => categories.map(category => {
     const members = observations.filter(o => o.series===s.key && o.category===category.key)
     const biologicalMeans = members.map(m => mean(m.values)).filter((v):v is number => v!=null)
-    const summary=foldSummary(biologicalMeans,logY?'log2':'linear')
-    return {series:s.key,category:category.key,members,mean:summary?.center??null,sd:summary?.sd??null,upper:summary?.upper??null,lower:summary?.lower??null,n:biologicalMeans.length}
+    const summary=foldSummary(biologicalMeans,logY?'log2':'linear',style.spread)
+    return {series:s.key,category:category.key,members,mean:summary?.center??null,spread:summary?.spread??null,upper:summary?.upper??null,lower:summary?.lower??null,n:biologicalMeans.length}
   }))
   // Wells that are not cultures: controls, and wells whose sample is unknown. They get no circle, mean or n.
   const unnamed=observations.length>0&&observations.every(point=>point.unnamed),wellsOnly=technical||unnamed
@@ -93,7 +98,7 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
   const yTitle=axes.yLabel||(kind==='expression'&&naming.controlName?`Fold change vs ${naming.controlName}${logY?' (log₂ scale)':''}`:axisTitle(kind,observations,logY))
   const shortTitle=axes.yLabel||(kind==='ct'?'Ct':logY?'Fold change (log₂)':'Fold change')
   const severalControls=axisControl(observations)===OWN_CONTROL
-  const extrema = [...finite,...summaries.flatMap(s=>s.upper==null||s.lower==null?[]:showsSpread(s.n,style.errorBars)?[s.upper,s.lower]:[s.mean!])]
+  const extrema = [...finite,...summaries.flatMap(s=>drawnExtent(s,style.errorBars))]
   const shared=logY?sharedLogRange??sharedRange:sharedRange
   const domain=axes.sharedY&&shared?shared:fixedDomain
   function linearAxis() {
@@ -112,7 +117,7 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
   function logAxis() {
     const usableDomain=domain&&domain[0]>0&&domain[1]>domain[0]?domain:undefined
     // Marker headroom only on an automatic range; a shared range must stay identical across panels.
-    const [autoLow,autoHigh]=usableDomain?[Math.log2(usableDomain[0]),Math.log2(usableDomain[1])]:log2Domain([...extrema,...(threshold!=null?[threshold]:[])],markers.length?.5:0)
+    const [autoLow,autoHigh]=usableDomain?[Math.log2(usableDomain[0]),Math.log2(usableDomain[1])]:log2Domain([...extrema,...(threshold!=null?[threshold]:[])],markers.length?MARK_ROOM:0)
     const requestedLow=axes.yMin!=null&&axes.yMin>0?Math.log2(axes.yMin):null,requestedHigh=axes.yMax!=null&&axes.yMax>0?Math.log2(axes.yMax):null
     const low=requestedLow??Math.min(autoLow,requestedHigh!=null?requestedHigh-1:autoLow)
     const high=Math.max(low+1e-8,requestedHigh??Math.max(autoHigh,low+1))
@@ -140,7 +145,7 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
   const clippedIntervals=manualLimits?summaries.filter(summary=>summary.lower!=null&&summary.upper!=null&&showsSpread(summary.n,style.errorBars)&&(!inX(summary.category)||outside(summary.lower)||outside(summary.upper))).length:0
   const baselineClipped=kind==='expression'&&outside(1)
   const clippingNote=clippedMeasurements||clippedIntervals||baselineClipped?`Display limits: ${clippedMeasurements} measurements and ${clippedIntervals} uncertainty intervals extend outside the visible axes.${baselineClipped?' The 1× line of the control is outside the visible Y range.':''} Data and analyses are unchanged.`:''
-  const visibleMarkers=markers.filter(entry=>{const summary=summaries.find(summary=>summary.series===entry.series&&summary.category===entry.category);return summary&&inX(summary.category)&&summary.lower!=null&&summary.upper!=null&&!outside(summary.lower)&&!outside(Math.max(summary.upper,...summary.members.flatMap(member=>member.values)))})
+  const visibleMarkers=markers.filter(entry=>{const summary=summaries.find(summary=>summary.series===entry.series&&summary.category===entry.category);return summary&&summary.n>0&&inX(summary.category)&&![...drawnExtent(summary,style.errorBars),...summary.members.flatMap(member=>member.values)].some(outside)})
   // Biological n: one value per figure when constant, otherwise per series and visible time point.
   const visibleCounts=summaries.filter(s=>inX(s.category)&&s.n>0).map(s=>s.n)
   const uniformN=visibleCounts.length&&new Set(visibleCounts).size===1?visibleCounts[0]:null
@@ -158,27 +163,36 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
   for(const point of observations)if(style.sampleColors[sampleColorKey(point)]&&!extraLegend.some(item=>item.key===`sample:${sampleColorKey(point)}`))extraLegend.push({key:`sample:${sampleColorKey(point)}`,label:`Point · ${point.sample} · ${labelFor(String(point.data?.[0]?.run??point.run))}`,color:pointPaint(point)})
   const unitWord=categories[0]?.unit==='hour'?'hours':'days'
   const center=bars&&kind==='expression'?'Bar':'Horizontal line'
-  const whiskers=summaries.some(s=>showsSpread(s.n,style.errorBars)),whiskerNote=whiskers?logY&&kind==='expression'?'; whiskers: ×/÷ geometric SD':'; whiskers: ± SD':''
+  const spreadName=SPREAD_NAME[style.spread],barStart=logY?1:0
+  // Two cultures have a spread, but by default it is not drawn; the scientist can ask for it.
+  const heldBack=!wellsOnly&&holdsBackTwo(visibleCounts,style.errorBars)
+  const whiskers=summaries.some(s=>showsSpread(s.n,style.errorBars)),whiskerNote=whiskers?logY&&kind==='expression'?`; whiskers: ×/÷ geometric ${spreadName}`:`; whiskers: ± ${spreadName}`:''
   const summaryNote=kind==='ct'?`${center}: mean of the cultures${whiskerNote}.`:logY?`${center}: geometric mean${whiskerNote}.`:`${center}: mean${whiskerNote}.`
   const thresholdShown=kind==='expression'&&threshold!=null&&threshold!==1
   const thresholdNote=thresholdShown?outside(threshold!)?`The ${threshold}× effect threshold is outside the visible Y range.`:`Dotted line: ${threshold}× effect threshold.`:''
-  const markerNotes=visibleMarkers.map(entry=>`* ${entry.condition}: Holm-adjusted p = ${formatP(entry.p)} versus its control (n = ${entry.controlN}). ${entry.reason}`)
+  // The marks of the exported figure, whose room is known beforehand; the legend explains these.
+  const times=categories.flatMap(c=>c.time??[]),closest=proportional&&times.length>1?Math.min(...times.slice(1).map((time,i)=>time-times[i]))/(maxTime-minTime):1/Math.max(1,categories.length)
+  const printRoom=(width-(proportional?130:80))*closest/Math.max(1,series.length)
+  const share=markShare(categories.map(category=>category.key),new Set(visibleMarkers.map(entry=>entry.category!)),series.length)
+  const markOf=(p:number,room:number,size:number)=>markText(p,presentation.significance,room*share,size)
+  const explainMarks=(room:number,size:number)=>[significanceLegend(visibleMarkers,visibleMarkers.map(entry=>markOf(entry.p!,room,size)))].filter(Boolean)
+  const markerNotes=explainMarks(printRoom,T.tick)
   const spacingNote=temporal&&!proportional?'Measured times are equally spaced; horizontal distances do not represent elapsed time.':''
   const countNote=kind==='ct'?`Missing / undetermined: ${missing}; left out: ${omitted}.`:''
   // Grid panels carry what the shared legend cannot: anything specific to this figure.
-  const specificNotes=[unitNote,clippingNote,...markerNotes,thresholdNote,...nDetails,spacingNote,countNote,reviewNote].filter(Boolean)
+  const specificNotes=(marks:string[])=>[unitNote,clippingNote,...marks,thresholdNote,...nDetails,spacingNote,countNote,reviewNote].filter(Boolean)
   // A figure file must never hide that it is out of date or that its axes leave out data.
   const alerts=[unitNote,clippingNote,reviewNote.startsWith('STALE')?reviewNote:''].filter(Boolean)
   const footerNotes=[unitNote,clippingNote,...markerNotes,kind==='expression'?'Dashed line: 1×, the control.':'',
     // Conditions name their control under the axis; the series of a time course have no such place.
     kind==='expression'&&temporal&&severalControls?`Controls: ${controlPairs(observations).join(' · ')}.`:'',thresholdNote,
-    unnamed?`${UNNAMED_NOTE}.`:technical?'Technical controls: QC only; excluded from expression and statistics.':kind==='ct'?`Circles: cultures; small dots: their qPCR wells. ${summaryNote}`:`Circles: cultures. ${summaryNote}${bars?' Bars start at 1×.':''}`,
+    unnamed?`${UNNAMED_NOTE}.`:technical?'Technical controls: QC only; excluded from expression and statistics.':kind==='ct'?`Circles: cultures; small dots: their qPCR wells. ${summaryNote}`:`Circles: cultures. ${summaryNote}${bars?` Bars start at ${logY?'1×':'0'}.`:''}`,
     wellsOnly?'':directLabels?`n = ${uniformN} cultures (biological replicates) per point.`:'n: cultures (biological replicates).',...nDetails,
     temporal&&categories.length>1&&!bars?'Lines connect condition means, not paired cultures.':'',
     spacingNote,countNote,reviewNote].filter(Boolean)
 
-  const countLabel=(category:string,seriesKey:string)=>[labelFor(categories.find(c=>c.key===category)!.label.slice(naming.shared?naming.shared.length+1:0)),series.length>1?labelFor(series.find(s=>s.key===seriesKey)!.label):''].filter(Boolean).join(', ')
-  const legendText=figureLegend({gene:title,kind,scale:logY?'log2':'linear',bars,timed:temporal,counts:summaries.filter(s=>inX(s.category)&&s.n>0).map(s=>({label:countLabel(s.category,s.series),n:s.n})),errorBars:style.errorBars,
+  const countLabel=(category:string,seriesKey:string)=>[labelFor(categories.find(c=>c.key===category)!.label.slice(naming.shared.length).replace(/^[\s·]+/,'')),series.length>1?labelFor(series.find(s=>s.key===seriesKey)!.label):''].filter(Boolean).join(', ')
+  const legendText=figureLegend({gene:title,kind,scale:logY?'log2':'linear',bars,timed:temporal,counts:summaries.filter(s=>inX(s.category)&&s.n>0).map(s=>({label:countLabel(s.category,s.series),n:s.n})),errorBars:style.errorBars,spread:style.spread,
     control:naming.controlName??axisControl(observations),sameGroup,pairs:controlPairs(observations),references,shared:naming.shared,threshold:thresholdShown?threshold!:null,
     markers:[...markerNotes,clippingNote,spacingNote,kind==='ct'&&(missing||omitted)?`Wells without a Ct: ${missing}; wells left out: ${omitted}.`:''].filter(Boolean),cautions:/^(STALE|Provisional)/.test(reviewNote)?[reviewNote]:[],...(wellsOnly?{wells:finite.length}:{})})
   const controlKeys=new Set(categories.filter(category=>category.isControl).map(category=>category.key))
@@ -195,7 +209,7 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
     const full=chrome==='full'
     // Screen text stays at its intended pixel size. Exports retain their publication dimensions.
     // Many conditions on a narrow screen: the figure keeps readable labels and scrolls sideways.
-    const readable=proportional?0:(full?78+categories.length*(naming.brackets.length?46:62):44+categories.length*(naming.brackets.length?32:40))
+    const readable=proportional?0:(full?78+categories.length*(naming.brackets.length?46:62):44+categories.length*(share===1&&visibleMarkers.length&&!temporal?MARK_SLOT:naming.brackets.length?32:40))
     const W=full&&!responsive?width:printing?360:Math.max(260,readable,Math.min(900,viewportWidth??(full?width:360)))
     const plotHeight=full?(preset==='single'?210:265):180
     const yTitleLines=full?titleLines(yTitle,Math.floor(plotHeight/(T.axisTitle*.52))):[]
@@ -258,13 +272,16 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
   }
   const fullFrame=layout('full',{notes:printing||presentation.exportNotes})
   const screenFrame=printing&&!compactDisplay?fullFrame:layout(compactDisplay?'panel':'full',{responsive:true})
+  const roomIn=(frame:typeof fullFrame)=>frame===fullFrame?printRoom:frame.spacing/Math.max(1,series.length)
+  const screenStars=visibleMarkers.some(entry=>isStars(markOf(entry.p!,roomIn(screenFrame),compactDisplay?T.tick-1:T.tick)))
+  const panelNotesText=compactDisplay?specificNotes(explainMarks(roomIn(screenFrame),T.tick-1)).join(' '):''
   const scrolls=!printing&&viewportWidth!=null&&screenFrame.width>viewportWidth+1
   const exportName=`${title.replace(/[^a-z0-9]+/gi,'-')}-${kind}`
   const dataRows:Record<string,unknown>[]=observations.flatMap(o=>(o.data??o.values.map(value=>({sample:o.sample,run:o.run,condition:o.categoryLabel,value,source:o.source}))).map(row=>{const data=row as Record<string,unknown>,value=kind==='ct'?data.ct??data.value:data.fold_change??data.value;return {...data,visible_under_axis_limits:data.plotted!==false&&typeof value==='number'&&inX(o.category)&&!outside(value)}}))
   const yLimits=[axis.dataLow,axis.dataHigh]
-  const summaryStatistic=kind==='ct'?'mean ± sample SD':logY?'geometric mean ×/÷ geometric SD (mean ± SD of log2 fold change)':'arithmetic mean ± sample SD'
+  const statistic=`${style.spread==='sem'?'':'sample '}${spreadName}`,summaryStatistic=kind==='ct'?`mean ± ${statistic}`:logY?`geometric mean ×/÷ geometric ${spreadName} (mean ± ${spreadName} of log2 fold change)`:`arithmetic mean ± ${statistic}`
   function downloadData(){const headers=[...new Set(dataRows.flatMap(row=>Object.keys(row)))];const cell=(value:unknown)=>{const text=value==null?'':typeof value==='object'?JSON.stringify(value):String(value);return '"'+text.replace(/"/g,'""')+'"'};saveFile([headers.map(cell).join(','),...dataRows.map(row=>headers.map(h=>cell(row[h])).join(','))].join('\r\n'),'text/csv;charset=utf-8',exportName+'-data.csv')}
-  function downloadMethods(){saveFile(JSON.stringify({title,kind,subtitle,legend:legendText,figure:{width_mm:paperWidth,min_font_pt:theme.format.pt,theme:theme.name,view:bars?'bars from 1x':'condition means',settings:options,x_unit_note:unitNote,limits:{x:[minTime,maxTime],y:yLimits,...(logY?{y_tick_doublings:step}:{y_tick:step})},y_scale:logY?'log2':'linear',summary_statistic:summaryStatistic,clipping:{measurements:clippedMeasurements,uncertainty_intervals:clippedIntervals,baseline:baselineClipped,note:clippingNote},axis_title:axes.xLabel||timeAxisLabel,y_axis_title:yTitle,time_spacing:temporal?resolvedSpacing:'categorical',legend_labels:Object.fromEntries(series.map(s=>[s.label,labelFor(s.label)])),color_assignment:style.colorBy,group_colors:style.groups,bar_colors:style.barColors,sample_colors:style.sampleColors,series_colors:Object.fromEntries(series.map((s,i)=>[s.label,color(i)])),significance_markers:visibleMarkers,measured_times:categories.map(c=>({label:c.label,time:c.time,unit:c.unit}))},review_status:reviewNote,missing,omitted,methods},null,2),'application/json',exportName+'-methods.json')}
+  function downloadMethods(){saveFile(JSON.stringify({title,kind,subtitle,legend:legendText,figure:{width_mm:paperWidth,min_font_pt:theme.format.pt,theme:theme.name,view:bars?`bars from ${logY?'1x':'0'}`:'condition means',settings:options,x_unit_note:unitNote,limits:{x:[minTime,maxTime],y:yLimits,...(logY?{y_tick_doublings:step}:{y_tick:step})},y_scale:logY?'log2':'linear',summary_statistic:summaryStatistic,clipping:{measurements:clippedMeasurements,uncertainty_intervals:clippedIntervals,baseline:baselineClipped,note:clippingNote},axis_title:axes.xLabel||timeAxisLabel,y_axis_title:yTitle,time_spacing:temporal?resolvedSpacing:'categorical',legend_labels:Object.fromEntries(series.map(s=>[s.label,labelFor(s.label)])),color_assignment:style.colorBy,group_colors:style.groups,bar_colors:style.barColors,sample_colors:style.sampleColors,series_colors:Object.fromEntries(series.map((s,i)=>[s.label,color(i)])),significance_markers:visibleMarkers,measured_times:categories.map(c=>({label:c.label,time:c.time,unit:c.unit}))},review_status:reviewNote,missing,omitted,methods},null,2),'application/json',exportName+'-methods.json')}
 
   const printSize={mm:paperWidth,width,height:fullFrame.height}
   const serializedSvg=()=>svg.current?standaloneSvg(svg.current,printSize,{methods,legend:legendText,figure_settings:options,figure_theme:theme.name,x_unit_note:unitNote,limits:{x:[minTime,maxTime],y:yLimits},y_scale:logY?'log2':'linear',summary_statistic:summaryStatistic,clipping_note:clippingNote,legend_labels:Object.fromEntries(series.map(s=>[s.label,labelFor(s.label)])),color_assignment:style.colorBy,group_colors:style.groups,bar_colors:style.barColors,sample_colors:style.sampleColors,series_colors:Object.fromEntries(series.map((s,i)=>[s.label,color(i)])),significance_markers:visibleMarkers,review_status:reviewNote,min_font_pt:theme.format.pt,time_spacing:temporal?resolvedSpacing:'categorical'}):''
@@ -307,10 +324,15 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
         return <g key={s.key}>{segments}{summary.map(v=>{
           if(!inX(v.category))return null
           const label=`${series.length>1?`${labelFor(s.label)} · `:''}${categories.find(c=>c.key===v.category)?.label}: ${logY?'geometric mean':'mean'} ${v.mean==null?'—':compact(v.mean)}${kind==='expression'?'×':''} · n = ${v.n}`
-          return <ConditionMarks key={v.category} summary={v} kind={kind} bars={bars} technical={wellsOnly} x={center(v.category,si)} y={y} barWidth={f.dodge.barWidth} slot={dotSlot} swarmRoom={temporal?null:f.spacing*.8/Math.max(1,series.length)} paint={meanPaint(v.members,si,v.category)} pointPaint={pointPaint} style={style} barKey={barKey(s.key,v.category)} meanTitle={label} ink={theme.ink} selected={ref?null:selected} onSelect={interactive}/>
+          return <ConditionMarks key={v.category} summary={v} kind={kind} bars={bars} barStart={barStart} technical={wellsOnly} x={center(v.category,si)} y={y} barWidth={f.dodge.barWidth} slot={dotSlot} swarmRoom={temporal?null:f.spacing*.8/Math.max(1,series.length)} paint={meanPaint(v.members,si,v.category)} pointPaint={pointPaint} style={style} barKey={barKey(s.key,v.category)} meanTitle={label} ink={theme.ink} selected={ref?null:selected} onSelect={interactive}/>
         })}</g>
       })}
-      {visibleMarkers.map(entry=>{const si=series.findIndex(s=>s.key===entry.series),summary=summaries.find(s=>s.series===entry.series&&s.category===entry.category);if(si<0||!summary||summary.upper==null)return null;const highest=Math.max(summary.upper,...summary.members.flatMap(member=>member.values));return <text data-significance-p={entry.p} data-comparison={entry.condition} key={`${entry.run}:${entry.condition}`} x={center(entry.category!,si)} y={Math.max(f.top+12,y(highest)-12)} textAnchor="middle" fontSize="18" fontWeight="600" fill={theme.ink}>{entry.mark}<title>{entry.condition} versus its control · Holm-adjusted p = {entry.p}; n = {entry.n} cultures, control n = {entry.controlN}. {entry.reason}</title></text>})}
+      {visibleMarkers.map(entry=>{
+        const si=series.findIndex(s=>s.key===entry.series),summary=summaries.find(s=>s.series===entry.series&&s.category===entry.category)
+        if(si<0||!summary)return null
+        const highest=Math.max(...drawnExtent(summary,style.errorBars),...summary.members.flatMap(member=>member.values)),markSize=f.full?T.tick:T.tick-1,mark=markOf(entry.p!,ref?printRoom:roomIn(f),markSize),starred=isStars(mark)&&mark!=='ns'
+        return <text data-significance-p={entry.p} data-comparison={entry.condition} key={`${entry.run}:${entry.condition}`} x={center(entry.category!,si)} y={Math.max(f.top+(starred?14:T.tick),y(highest)-(starred?7:12))} textAnchor="middle" fontSize={starred?18:markSize} fontWeight={starred?600:500} fill={theme.ink}>{mark.startsWith('p ')?<><tspan fontStyle="italic">p</tspan>{mark.slice(1)}</>:mark}<title>{`${entry.condition} against its control: Holm-adjusted p = ${entry.p}; n = ${entry.n}, control n = ${entry.controlN}. ${entry.reason}`}</title></text>
+      })}
       </g><AxisLabels ticks={f.xTicks} rows={f.axisRows} brackets={naming.brackets} turned={f.turned} bottom={f.bottom} left={f.left} showN={labelled} theme={theme}/>
       {f.xTitleLines.length>0&&<text x={(f.left+f.right)/2} y={f.xTitleY} textAnchor="middle" fontSize={T.axisTitle} fill={theme.ink}>{f.xTitleLines.map((line,index)=><tspan key={index} x={(f.left+f.right)/2} dy={index?16:0}>{line}</tspan>)}</text>}
       {f.legend.map((item,i)=>{const place=f.legendFlow.items[i];return <g key={item.key} data-legend-item="true" transform={`translate(${f.left+place.x},${f.legendTop+f.rowTops[place.row]+(f.full?6:10)})`}>{item.dot?<circle cx="8" cy="0" r={style.pointSize} fill={item.color}/>:bars?<rect x="0" y="-5" width="14" height="10" fill={item.color} fillOpacity={style.barOpacity} stroke={item.color} strokeWidth={style.outlineWidth}/>:<><line x1="0" x2="16" y1="0" y2="0" stroke={item.color} strokeWidth={Math.max(1.5,style.lineWidth)} strokeLinecap="round"/><circle cx="8" cy="0" r="3.4" fill={item.color}/></>}<text x="22" y={T.legend*.35} fontSize={T.legend} fill={theme.ink}>{item.lines.map((line,j)=><tspan key={j} x="22" dy={j?16:0}>{line}</tspan>)}</text></g>})}
@@ -332,10 +354,10 @@ export function PublicationFigure({title, subtitle, observations, kind, bars=fal
     {exportOpen&&finite.length>0&&<div className="figure-export-source" hidden>{renderSvg(fullFrame,svg)}</div>}
     {extraLegend.length>0&&<details className="figure-color-key screen-only"><summary>Point color key · {extraLegend.length} labels</summary><div>{extraLegend.map(item=><p key={item.key}><span style={{background:item.color}}/>{item.label}</p>)}</div></details>}
     {!compactDisplay&&<div className="figure-foot screen-only">
-      {finite.length>0&&<p className="compact-figure-key">{unnamed?UNNAMED_NOTE:technical?'Wells without template: quality check only':`Each dot is one culture${kind==='ct'?', each small dot one qPCR well':''} · ${bars&&kind==='expression'?'bar':'line'}: ${logY?'geometric mean':'mean'}${whiskers?logY?', whiskers ×/÷ SD':' ± SD':style.errorBars==='auto'?` · SD from ${MIN_SPREAD_N} cultures`:''}`}{directLabels?` · n = ${uniformN} per point`:''}{temporal?proportional?' · time to scale':' · times equally spaced':''}</p>}
-      <details className="figure-notes"><summary>Notes</summary><p className="figure-caption">{unnamed?'The export gives these wells no sample name, so it is not known which of them are the same culture. Every well with a Ct is shown; there is no mean or n until the samples are named.':technical?'Technical controls are shown for quality control only.':kind==='ct'?'Every included qPCR well is shown. Its culture is the mean of its wells; the line and SD count each culture once.':logY?'Each circle is the fold change of one culture against its control. The line is the geometric mean and the whiskers are ×/÷ the geometric SD: the mean ± SD of log₂ fold change (−ΔΔCt).':'Each circle is the fold change of one culture against its control, with the mean ± SD. An SD below zero is cut at zero.'} {kind==='ct'&&`${missing} wells without a Ct; ${omitted} left out by the instrument or by you.`}</p><p>{reviewNote}</p><p className="figure-legend-text"><strong>Legend text</strong> {legendText}</p></details>
+      {finite.length>0&&<p className="compact-figure-key">{unnamed?UNNAMED_NOTE:technical?'Wells without template: quality check only':`Each dot is one culture${kind==='ct'?', each small dot one qPCR well':''} · ${bars&&kind==='expression'?`bar from ${logY?'1×':'0'}`:'line'}: ${logY?'geometric mean':'mean'}${whiskers?logY?`, whiskers ×/÷ ${spreadName}`:` ± ${spreadName}`:''}`}{directLabels?` · n = ${uniformN} per point`:''}{temporal?proportional?' · time to scale':' · times equally spaced':''}{screenStars?` · ${STAR_KEY}`:''}{heldBack&&<> · no error bars with fewer than {MIN_SPREAD_N} cultures{onShowErrorBars&&<> <button className="text-button" onClick={onShowErrorBars}>Show them for 2</button></>}</>}</p>}
+      <details className="figure-notes"><summary>Notes</summary><p className="figure-caption">{unnamed?'The export gives these wells no sample name, so it is not known which of them are the same culture. Every well with a Ct is shown; there is no mean or n until the samples are named.':technical?'Technical controls are shown for quality control only.':kind==='ct'?'Every included qPCR well is shown. Its culture is the mean of its wells; the line and error bars count each culture once.':logY?`Each circle is the fold change of one culture against its control. The ${bars?'bar':'line'} is the geometric mean and the whiskers are ×/÷ the geometric ${spreadName}: the mean ± ${spreadName} of log₂ fold change (−ΔΔCt).`:`Each circle is the fold change of one culture against its control, with the mean ± ${spreadName}. Whiskers that would go below zero are cut at zero.`}{!wellsOnly&&style.spread==='sem'?' SEM = SD ÷ √n: how precisely the mean is known, not how much the cultures differ.':''} {kind==='ct'&&`${missing} wells without a Ct; ${omitted} left out by the instrument or by you.`}</p><p>{reviewNote}</p><p className="figure-legend-text"><strong>Legend text</strong> {legendText}</p></details>
     </div>}
-    {compactDisplay&&finite.length>0&&specificNotes.length>0&&<p className={`panel-notes${panelNotes==='print'?' print-only':''}`}>{specificNotes.join(' ')}</p>}
+    {compactDisplay&&finite.length>0&&panelNotesText&&<p className={`panel-notes${panelNotes==='print'?' print-only':''}`}>{panelNotesText}</p>}
     {footer}
   </article>
 }

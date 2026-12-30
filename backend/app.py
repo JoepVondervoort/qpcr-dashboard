@@ -28,6 +28,7 @@ from backend.qpcr_engine.sample_metadata import infer_sample_metadata, analysis_
 from backend.qpcr_engine.carry_over import carried_settings, sample_wells, wells_when_saved
 from backend.qpcr_engine.comparisons import FAMILIES, all_controls, plan_comparisons
 from backend.qpcr_engine.concentrations import infer_concentration
+from backend.qpcr_engine.confirmation import Reading, reading_of, waiting_reason, with_open_questions
 from backend.qpcr_engine.contexts import mark_for_review, requires_review
 from backend.qpcr_engine.statistics import holm
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
@@ -40,6 +41,7 @@ from backend.qpcr_engine.layout import (UNASSIGNED_SAMPLE, analysable_assays, ap
 from backend.qpcr_engine.layout_guess import suggest_layouts
 from backend.qpcr_engine.replicate_split import (MAX_WELLS_PER_CULTURE, WELLS_PER_CULTURE, active_splits, apply_splits, confirm_splits,
                                                  suggest_splits, undo_splits)
+from backend.qpcr_engine.significance import METHODS, method_for
 from backend.qpcr_engine.sample_numbering import active_auto_layouts, apply_suggestions, numbering_problem, undo_numbering
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -152,12 +154,16 @@ class SampleAnnotation(BaseModel):
 
 class ExperimentDesign(BaseModel):
     time_origin: str = ""
-    design_type: Literal["unknown", "independent", "paired", "blocked", "repeated"] = "unknown"
+    # What replicate 1 shares across conditions: nothing in particular, the same day, passage or donor, or something no test here fits.
+    design_type: Literal["unknown", "independent", "paired", "none", "blocked", "repeated"] = "unknown"
     experimental_unit: str = ""
     confirmed: bool = False
     reference_validation_note: str = ""
     efficiency_note: str = ""
 
+
+# The part of the design that decides the test and whether its p-values are shown.
+_ANSWER = ("design_type", "confirmed")
 
 EXPERIMENT_NAME_MAX = 140
 # Control characters and bidirectional overrides could disguise a name; line breaks and tabs become spaces.
@@ -201,8 +207,8 @@ class AnalysisRequest(BaseModel):
     technical_control_samples: list[str] | None = None
     exclusion_reasons: dict[str, str] = Field(default_factory=dict)
     hit_threshold: float = Field(default=1.5, gt=0, allow_inf_nan=False)
-    statistics_method: str = "descriptive"
-    assumptions_confirmed: bool = False
+    # Follows from the answer about the replicates unless it is given.
+    statistics_method: str | None = None
     run_id: str
 
 
@@ -229,14 +235,13 @@ def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, al
     metadata = experiment["metadata"]
     if payload.comparison_controls:
         payload.baseline_samples = all_controls(payload.comparison_controls)
-    design = metadata.get("experiment_design", ExperimentDesign().model_dump())
+    design = _design(metadata)
     if payload.experiment_design and payload.experiment_design.model_dump() != design:
         raise HTTPException(status_code=409, detail="Save the experimental design before analysis; the request differs from the experiment's recorded design.")
-    if payload.statistics_method != "descriptive" and not (design["confirmed"] and design["design_type"] == "independent" and design["experimental_unit"].strip() and design["time_origin"].strip()):
-        raise HTTPException(status_code=422, detail="Inferential tests require a confirmed independent-group design, experimental unit and time origin. Paired, blocked and repeated designs currently support descriptive results only.")
-    assumed = [s["sample"] for s in experiment.get("replicate_splits", []) if s["run_id"] == payload.run_id and not s["confirmed"]]
-    if payload.statistics_method != "descriptive" and assumed:
-        raise HTTPException(status_code=422, detail=f"Confirm the replicates before testing: the workbench assumed which wells are separate cultures for {', '.join(assumed)}. The number of cultures sets n, and so the p-value.")
+    if payload.statistics_method is None:
+        payload.statistics_method = method_for(design["design_type"])
+    if payload.statistics_method not in METHODS:
+        raise HTTPException(status_code=422, detail="Choose Welch’s t-test, the paired t-test or no test.")
     excluded = payload.excluded_measurements if payload.excluded_measurements is not None else metadata.get("measurement_exclusions", {})
     if not allow_draft and excluded != metadata.get('measurement_exclusions',{}):
         raise HTTPException(status_code=409,detail="Save the well exclusions in QC review before creating a saved analysis. Use preview for unsaved changes.")
@@ -261,14 +266,6 @@ def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, al
         payload.technical_control_samples = sorted({r["sample"] for r in run_records if annotations[sample_instance_id(r['run_id'],r['sample'])].get('role') == 'technical_control'})
     for r in run_records:
         annotations[sample_instance_id(r['run_id'],r['sample'])]['role'] = 'technical_control' if r['sample'] in payload.technical_control_samples else 'biological'
-    if payload.statistics_method != 'descriptive':
-        units = {}
-        for r in run_records:
-            key=sample_instance_id(r['run_id'],r['sample']); unit=annotations[key].get('biological_unit_id','').strip()
-            if unit and r['sample'] not in payload.excluded_samples and r['sample'] not in payload.technical_control_samples:
-                units.setdefault(unit,set()).add(key)
-        if any(len(values)>1 for values in units.values()):
-            raise HTTPException(status_code=422,detail="Several samples in this run share a biological-unit ID. Welch tests need independent cultures, so these cannot be counted separately.")
     qc = assess_quality(run_records, excluded, metadata.get('qc_decisions',{}), metadata.get('spread_threshold',1.0), {k:v.get('role') for k,v in annotations.items()})
     config = {'run_id':payload.run_id,'references':sorted(payload.reference_assays),
       'baseline':sorted(payload.baseline_samples or ([payload.baseline_sample] if payload.baseline_sample else [])),
@@ -276,8 +273,10 @@ def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, al
       'groups':{k:v for k,v in payload.sample_groups.items() if v and k not in payload.technical_control_samples and k not in payload.excluded_samples},
       'sample_instances':{k:v for k,v in annotations.items() if any(sample_instance_id(r['run_id'],r['sample'])==k for r in run_records)},
       'excluded_samples':sorted(payload.excluded_samples),'excluded_measurements':excluded,
-      'technical_controls':sorted(payload.technical_control_samples),'design':design,
-      'statistics_method':payload.statistics_method,'hit_threshold':payload.hit_threshold,'assumptions_confirmed':payload.assumptions_confirmed}
+      'technical_controls':sorted(payload.technical_control_samples),
+      # The answer about the replicates counts through the test it leads to; confirming it changes no number.
+      'design':{k:v for k,v in design.items() if k not in _ANSWER},
+      'statistics_method':payload.statistics_method,'hit_threshold':payload.hit_threshold}
     return {'context_revision':experiment['context_revision'],'profile_id':canonical_hash(config),
       'analysis_settings':config,'sample_instances':annotations,'experiment_design':design,
       'excluded_measurements':excluded,'input_sha256':experiment['input_sha256'],
@@ -306,7 +305,7 @@ def read_json_column(value: str | None) -> Any:
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "analysis_contract": "5", "app": APP_NAME, "version": __version__}
+    return {"status": "ok", "analysis_contract": "6", "app": APP_NAME, "version": __version__}
 
 
 def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[str, Any]:
@@ -323,7 +322,8 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
     legacy = read_json_column(experiment["analysis_result"])
     if not selected and legacy:
         selected[(legacy.get("run_id", ""), legacy.get("target_assay", ""))] = legacy
-    outdated = sum(result.get("context_revision") != metadata.get("context_revision", 0) or requires_review(result) for result in selected.values())
+    current = [r for r in selected.values() if r.get("context_revision") == metadata.get("context_revision", 0) and not requires_review(r)]
+    outdated = len(selected) - len(current)
     runs = (read_json_column(experiment["parsed_summary"]) or {}).get("runs", [])
     run_names = {run["id"]: run["name"] for run in runs}
     gene_results = [row for result in selected.values() if result.get("samples") for row in condition_results(result, annotations, run_names, metadata.get("context_revision", 0))]
@@ -335,6 +335,7 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
             continue
         targets = set(analysable_assays([r for r in records if r.get("run_id") == run["id"]], is_control)) - set(saved.get("reference_assays", []))
         incomplete |= any((run["id"], assay) not in selected for assay in targets)
+    reading = _reading(records, metadata)
     return {
         "assay_count": len({r["assay"] for r in records}),
         "biological_sample_count": sum(a.get("role") != "technical_control" and json.loads(key)[1] != UNASSIGNED_SAMPLE for key, a in annotations.items()),
@@ -342,7 +343,7 @@ def library_summary(experiment: sqlite3.Row, conn: sqlite3.Connection) -> dict[s
         "layout_issue_count": open_layout_questions(records, layout, is_control),
         "unresolved_findings": len({(f["kind"], f["run_id"], f.get("plate"), f["sample"]) for f in quality["flags"] if f["status"] == "needs_review"}),
         "reviewed_count": quality["reviewed_count"],
-        "design_confirmed": bool(metadata.get("experiment_design", {}).get("confirmed")),
+        "p_values_wait": kind["type"] != "reference_stability" and any(r["statistics"]["comparisons"] and waiting_reason(r, reading) for r in current if r.get("statistics")),
         "analysis_state": "needs_recalculation" if outdated else "partial" if selected and incomplete else "saved" if selected else "not_calculated",
         "saved_result_count": len(selected),
         "outdated_result_count": outdated,
@@ -380,7 +381,7 @@ def list_projects() -> list[dict[str, Any]]:
                             "created_at": experiment["created_at"],
                             "library_summary": library_summary(experiment, conn),
                             "parsed_summary": read_json_column(experiment["parsed_summary"]),
-                            "analysis_result": read_json_column(experiment["analysis_result"]),
+                            "analysis_result": _listed_result(experiment),
                         }
                         for experiment in experiments
                     ],
@@ -627,7 +628,9 @@ def _merge_plates(row: sqlite3.Row, stored: list[dict[str, Any]], combine_into: 
     now = utc_now()
     file_names = [item["name"] for item in stored]
     event = {"at": now, "action": "plates_added", "files": file_names, "plates": [run["name"] for run in new_runs], "combined_into": combine_into or None}
-    updated_metadata = {**metadata, "qc_decisions": decisions, "context_revision": metadata.get("context_revision", 0) + 1,
+    # The answer about the replicates was given for the plates that were there; the new ones are asked about again.
+    design = {"experiment_design": {**metadata["experiment_design"], "confirmed": False}} if metadata.get("experiment_design") else {}
+    updated_metadata = {**metadata, **design, "qc_decisions": decisions, "context_revision": metadata.get("context_revision", 0) + 1,
                         "source_files": [*metadata.get("source_files", []), *_source_files(stored, now)],
                         "audit_events": [*metadata.get("audit_events", []), event]}
     updated_summary = {**summary, "record_count": len(merged), "runs": merged_runs, "warnings": [*summary.get("warnings", []), *warnings],
@@ -641,7 +644,7 @@ def _merge_plates(row: sqlite3.Row, stored: list[dict[str, Any]], combine_into: 
 def list_experiments(project_id: str) -> list[dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT id, name, status, original_filename, created_at, raw_records, parsed_summary, analysis_result FROM experiments WHERE project_id = ? ORDER BY created_at DESC",
+            "SELECT id, name, status, original_filename, created_at, raw_records, parsed_summary, analysis_result, metadata FROM experiments WHERE project_id = ? ORDER BY created_at DESC",
             (project_id,),
         ).fetchall()
     return [
@@ -653,17 +656,39 @@ def list_experiments(project_id: str) -> list[dict[str, Any]]:
             "created_at": row["created_at"],
             "raw_records": read_json_column(row["raw_records"]),
             "parsed_summary": read_json_column(row["parsed_summary"]),
-            "analysis_result": read_json_column(row["analysis_result"]),
+            "analysis_result": _listed_result(row),
         }
         for row in rows
     ]
 
 
-def _saved_result(column: str | None, metadata: dict[str, Any], saved_at: str = "") -> dict[str, Any]:
-    """A saved result as served: marked when its doses or cell lines need review, and when its samples may have other wells now."""
+def _reading(records: list[dict[str, Any]], metadata: dict[str, Any]) -> Reading:
+    return reading_of(_design(metadata), active_splits(records, metadata), records)
+
+
+def _listed_result(row: sqlite3.Row) -> dict[str, Any] | None:
+    metadata = read_json_column(row["metadata"]) or {}
+    return _saved_result(row["analysis_result"], metadata, _reading(read_json_column(row["raw_records"]) or [], metadata))
+
+
+def _saved_result(column: str | None, metadata: dict[str, Any], reading: Reading, saved_at: str = "") -> dict[str, Any]:
+    """A saved result as served: marked when its doses or cell lines need review, with the wells its samples had,
+    and without p-values while the replicates are not confirmed."""
     result = mark_for_review(read_json_column(column))
     wells = wells_when_saved(result, saved_at or result.get("created_at", ""), metadata.get("audit_events", [])) if result else {}
-    return {**result, "sample_wells": wells} if wells else result
+    return with_open_questions({**result, "sample_wells": wells} if wells else result, reading)
+
+
+def _with_open_questions(experiment: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    return with_open_questions(result, _reading_now(experiment))
+
+
+def _reading_now(experiment: dict[str, Any]) -> Reading:
+    return reading_of(experiment["experiment_design"], experiment["replicate_splits"], experiment["raw_records"])
+
+
+def _design(metadata: dict[str, Any]) -> dict[str, Any]:
+    return metadata.get("experiment_design") or ExperimentDesign().model_dump()
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}")
@@ -680,6 +705,7 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
     annotations = instances(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{}))
     quality = assess_quality(records, metadata.get('measurement_exclusions',{}), metadata.get('qc_decisions',{}), metadata.get('spread_threshold',1.0), {k:v.get('role') for k,v in annotations.items()})
     suggestions = suggest_layouts(records, _annotated_control(annotations), metadata.get('layout_confirmations', []))
+    splits = active_splits(records, metadata)
     return {
         "id": row["id"],
         "name": row["name"],
@@ -697,18 +723,18 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
         "layout_confirmations": [c for c in metadata.get('layout_confirmations', []) if isinstance(c, dict)],
         "layout_suggestions": suggestions,
         "auto_layouts": active_auto_layouts(records, metadata),
-        "replicate_splits": active_splits(records, metadata),
+        "replicate_splits": splits,
         "split_suggestions": suggest_splits(records, _annotated_control(annotations), metadata),
         # Why the numbering on import failed, while the plates are still unnumbered.
         "numbering_problem": metadata.get("numbering_problem") if suggestions else None,
         "context_revision": metadata.get('context_revision',0),
         "input_sha256": hashlib.sha256(row['raw_records'].encode()).hexdigest(),
-        "experiment_design": metadata.get('experiment_design',ExperimentDesign().model_dump()),
+        "experiment_design": _design(metadata),
         "measurement_exclusions": metadata.get('measurement_exclusions',{}),
         "audit_events": metadata.get('audit_events',[]),
         "sample_roles": {str(r["sample"]): ("technical_control" if is_technical_control(str(r["sample"])) else "biological") for r in read_json_column(row["raw_records"])},
         "parsed_summary": read_json_column(row["parsed_summary"]),
-        "analysis_result": _saved_result(row["analysis_result"], metadata),
+        "analysis_result": _saved_result(row["analysis_result"], metadata, reading_of(_design(metadata), splits, records)),
         "metadata": read_json_column(row["metadata"]),
         "sample_metadata": resolved_sample_metadata(read_json_column(row["raw_records"]), read_json_column(row["metadata"]).get("sample_metadata", {})),
     }
@@ -740,7 +766,6 @@ def analyze_experiment(
             excluded_measurements=context["excluded_measurements"],
             hit_threshold=payload.hit_threshold,
             statistics_method=payload.statistics_method,
-            assumptions_confirmed=payload.assumptions_confirmed,
             sample_metadata=run_sample_metadata(records, context["sample_instances"], payload.run_id),
         )
     except ValueError as error:
@@ -759,7 +784,7 @@ def analyze_experiment(
             (summary_json, project_id, experiment_id),
         )
         clear_setup_draft(conn, experiment_id, payload.run_id, context['context_revision'], experiment['analysis_setup_drafts'].get(payload.run_id))
-    return summary
+    return _with_open_questions(experiment, summary)
 
 
 @app.patch("/api/projects/{project_id}/experiments/{experiment_id}/sample-metadata")
@@ -793,7 +818,7 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
                 baseline_sample=payload.baseline_sample, baseline_samples=payload.baseline_samples, comparison_controls=payload.comparison_controls, run_id=payload.run_id,
                 sample_groups=payload.sample_groups, excluded_samples=payload.excluded_samples,
                 technical_control_samples=payload.technical_control_samples, excluded_measurements=context["excluded_measurements"], hit_threshold=payload.hit_threshold,
-                statistics_method=payload.statistics_method, assumptions_confirmed=payload.assumptions_confirmed,
+                statistics_method=payload.statistics_method,
                 sample_metadata=run_sample_metadata(records, context["sample_instances"], payload.run_id))
             summaries.append(summary)
         except ValueError as error:
@@ -828,7 +853,7 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
         conn.execute("UPDATE experiments SET analysis_result = ?, status = 'analyzed' WHERE id = ? AND project_id = ?",
                      (serialize_json(summaries[-1]), experiment_id, project_id))
         clear_setup_draft(conn, experiment_id, payload.run_id, context['context_revision'], experiment['analysis_setup_drafts'].get(payload.run_id))
-    return {"batch_id": batch_id, "results": summaries, "errors": failures}
+    return {"batch_id": batch_id, "results": [_with_open_questions(experiment, r) for r in summaries], "errors": failures}
 
 
 def save_experiment_metadata(project_id: str, experiment_id: str, metadata: dict[str, Any]) -> None:
@@ -876,10 +901,6 @@ def save_analysis_setup(project_id: str, experiment_id: str, payload: AnalysisSe
     targets = assays - set(payload.reference_assays)
     if not targets or not payload.analyse_all and payload.target_assay not in targets:
         raise HTTPException(status_code=422, detail='Choose a target gene outside the selected reference genes.')
-    if payload.statistics_method not in {'descriptive', 'welch'}:
-        raise HTTPException(status_code=422, detail='Choose descriptive results or independent Welch comparisons.')
-    if payload.statistics_method == 'welch' and not payload.assumptions_confirmed:
-        raise HTTPException(status_code=422, detail='Confirm the independent-group test assumptions before continuing.')
     try:
         plan_comparisons(sorted(names - controls - excluded), baselines, payload.sample_groups, payload.comparison_controls,
                          run_sample_metadata(records, context['sample_instances'], payload.run_id))
@@ -889,8 +910,7 @@ def save_analysis_setup(project_id: str, experiment_id: str, payload: AnalysisSe
     metadata['analysis_setup_drafts'] = {**metadata.get('analysis_setup_drafts', {}), payload.run_id: {
         'analysisConfig': {'targetAssay': payload.target_assay, 'referenceAssays': payload.reference_assays, 'baselineSample': payload.baseline_sample},
         'baselineSamples': baselines, 'comparisonControls': payload.comparison_controls, 'excludedSamples': {name: payload.exclusion_reasons[name] for name in excluded},
-        'hitThreshold': payload.hit_threshold, 'statisticsMethod': payload.statistics_method,
-        'assumptionsConfirmed': payload.assumptions_confirmed, 'analyseAll': payload.analyse_all,
+        'hitThreshold': payload.hit_threshold, 'analyseAll': payload.analyse_all,
         'context_revision': experiment['context_revision'],
     }}
     metadata.setdefault('audit_events', []).append({'at': utc_now(), 'action': 'analysis_setup_saved', 'run_id': payload.run_id})
@@ -1137,11 +1157,17 @@ def set_analysis_type(project_id: str, experiment_id: str, payload: AnalysisType
 @app.patch("/api/projects/{project_id}/experiments/{experiment_id}/design")
 def update_experiment_design(project_id: str, experiment_id: str, payload: ExperimentDesign) -> dict[str, Any]:
     experiment=get_experiment(project_id,experiment_id)
-    if payload.confirmed and (not payload.time_origin.strip() or not payload.experimental_unit.strip() or payload.design_type=='unknown'):
-        raise HTTPException(status_code=422,detail="Confirm the time origin, experimental unit and design type before marking the design confirmed.")
-    metadata=experiment['metadata'];metadata['experiment_design']=payload.model_dump()
-    metadata['context_revision']=metadata.get('context_revision',0)+1
-    metadata.setdefault('audit_events',[]).append({'at':utc_now(),'action':'design_updated','design':payload.model_dump()})
+    metadata=experiment['metadata'];before,sent=experiment['experiment_design'],payload.model_dump(exclude_unset=True)
+    # What was not sent stays as it was. Another answer is only confirmed when that is said along with it.
+    confirmed=sent.get('confirmed',before['confirmed'] and sent.get('design_type',before['design_type'])==before['design_type'])
+    design={**ExperimentDesign().model_dump(),**before,**sent,'confirmed':confirmed}
+    if design['confirmed'] and design['design_type']=='unknown':
+        raise HTTPException(status_code=422,detail="Say first what replicate 1 shares across conditions. That decides which test fits.")
+    metadata['experiment_design']=design
+    # Only an answer that needs another test makes the saved results out of date.
+    if method_for(before['design_type'])!=method_for(design['design_type']) or any(before.get(k)!=v for k,v in design.items() if k not in _ANSWER):
+        metadata['context_revision']=metadata.get('context_revision',0)+1
+    metadata.setdefault('audit_events',[]).append({'at':utc_now(),'action':'design_updated','design':design})
     save_experiment_metadata(project_id,experiment_id,metadata)
     return get_experiment(project_id,experiment_id)
 
@@ -1190,7 +1216,7 @@ def preview_well_exclusions(project_id:str,experiment_id:str,payload:WellPreview
                 current=result.get('samples',[]);break
     if settings is None:raise HTTPException(status_code=422,detail="Configure and save an analysis for this run before previewing well exclusions.")
     settings.update(target_assay=payload.target_assay,excluded_measurements=payload.measurement_exclusions,
-      instance_metadata=experiment['sample_instances'],experiment_design=experiment['experiment_design'],statistics_method='descriptive',assumptions_confirmed=False,technical_control_samples=None)
+      instance_metadata=experiment['sample_instances'],experiment_design=experiment['experiment_design'],statistics_method='descriptive',technical_control_samples=None)
     request=AnalysisRequest(**settings);context=analysis_context(experiment,request,allow_draft=True)
     try:
         result=summarize_results(experiment['raw_records'],target_assay=request.target_assay,reference_assays=request.reference_assays,
@@ -1228,7 +1254,7 @@ def rebuild_saved_analyses(project_id: str, experiment_id: str) -> dict[str, Any
             carried = carried_settings(settings, wells, records, annotations, experiment["metadata"].get("sample_instances", {}))
             targets = sorted(set(analysable_assays(records, _annotated_control(annotations))) - set(settings["reference_assays"]))
             batch = analyze_batch(project_id, experiment_id, BatchAnalysisRequest(**{
-                **carried, "target_assays": targets, "experiment_design": experiment["experiment_design"],
+                **carried, "target_assays": targets, "statistics_method": None, "experiment_design": experiment["experiment_design"],
                 "excluded_measurements": experiment["measurement_exclusions"], "technical_control_samples": None}))
         except ValueError as error:
             errors.append({"run_id": run, "reason": str(error)})
@@ -1240,16 +1266,17 @@ def rebuild_saved_analyses(project_id: str, experiment_id: str) -> dict[str, Any
     return {"results": results, "errors": errors, "runs_rebuilt": len({r["run_id"] for r in results})}
 
 
-def _analysis_versions(experiment_id: str, metadata: dict[str, Any]) -> list[dict[str, Any]]:
+def _analysis_versions(experiment: dict[str, Any]) -> list[dict[str, Any]]:
     with get_db() as conn:
-        rows = conn.execute("SELECT id, created_at, request_json, result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment_id,)).fetchall()
+        rows = conn.execute("SELECT id, created_at, request_json, result_json FROM analysis_versions WHERE experiment_id = ? ORDER BY created_at DESC", (experiment["id"],)).fetchall()
+    reading = _reading_now(experiment)
     return [{"id": row["id"], "created_at": row["created_at"], "settings": read_json_column(row["request_json"]),
-             "result": _saved_result(row["result_json"], metadata, row["created_at"])} for row in rows]
+             "result": _saved_result(row["result_json"], experiment["metadata"], reading, row["created_at"])} for row in rows]
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses")
 def list_analysis_versions(project_id: str, experiment_id: str) -> list[dict[str, Any]]:
-    return _analysis_versions(experiment_id, get_experiment(project_id, experiment_id)["metadata"])
+    return _analysis_versions(get_experiment(project_id, experiment_id))
 
 
 _FILE_EXTENSION = re.compile(r"\.(xlsx|xlsm|xls|csv|txt)$", re.I)
@@ -1267,7 +1294,7 @@ def _results_to_export(experiment: dict[str, Any], calculation: str) -> tuple[li
     With them come the run and gene of each result for which the experiment has something newer.
     """
     # Results of the first versions have no id of their own, only that of the row they were saved in.
-    saved = {version["id"]: version["result"] for version in _analysis_versions(experiment["id"], experiment["metadata"])}
+    saved = {version["id"]: version["result"] for version in _analysis_versions(experiment)}
     current = [r for r in current_results(list(saved.values()) or [experiment["analysis_result"]]) if r.get("samples")]
     if calculation:
         found = [r for key, r in saved.items() if calculation in (key, r.get("batch_id"), r.get("analysis_id"))]
@@ -1302,12 +1329,14 @@ def export_excel(project_id: str, experiment_id: str, calculation: str = "") -> 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/analyses/{analysis_id}/export.json")
 def export_analysis_version(project_id: str, experiment_id: str, analysis_id: str) -> StreamingResponse:
-    get_experiment(project_id, experiment_id)
+    experiment = get_experiment(project_id, experiment_id)
     with get_db() as conn:
-        row = conn.execute("SELECT request_json, result_json FROM analysis_versions WHERE id = ? AND experiment_id = ?", (analysis_id, experiment_id)).fetchone()
+        row = conn.execute("SELECT created_at, request_json, result_json FROM analysis_versions WHERE id = ? AND experiment_id = ?", (analysis_id, experiment_id)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Analysis version not found")
-    output = serialize_json({"settings": read_json_column(row["request_json"]), "result": read_json_column(row["result_json"])}).encode("utf-8")
+    saved, served = read_json_column(row["result_json"]), _saved_result(row["result_json"], experiment["metadata"], _reading_now(experiment), row["created_at"])
+    result = {**saved, "statistics": served["statistics"]} if saved.get("statistics") else saved
+    output = serialize_json({"settings": read_json_column(row["request_json"]), "result": result}).encode("utf-8")
     return StreamingResponse(iter([output]), media_type="application/json", headers={"Content-Disposition": 'attachment; filename="qpcr-analysis.json"'})
 
 

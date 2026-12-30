@@ -11,21 +11,21 @@ test('presentation validates stored colors and preserves hidden assay order whil
  assert.deepEqual(reorderAssays(['A','B'],'unknown','A'),['A','B'])
  assert.equal(seriesColor('one',0,prefs),'#123456')
 })
-const result={run_id:'run',context_revision:1,experiment_design:{confirmed:true,design_type:'independent'},sample_groups:{one:'drug',two:'drug'},samples:[{sample:'one',delta_ct:1,fold_change:2},{sample:'two',delta_ct:1.2,fold_change:2.4}],statistics:{method:'welch',design_confirmed:true,alpha:.05,comparisons:[{condition:'drug',status:'tested',n:2,control_n:2,adjusted_p_value:.003,reason:'Exploratory with small n'}]}}
+const result={run_id:'run',context_revision:1,sample_groups:{one:'drug',two:'drug'},samples:[{sample:'one',delta_ct:1,fold_change:2},{sample:'two',delta_ct:1.2,fold_change:2.4}],statistics:{method:'welch',alpha:.05,comparisons:[{condition:'drug',status:'tested',n:2,control_n:2,adjusted_p_value:.003,reason:'Exploratory with small n'}]}}
 const points=[{run:'run',sample:'one',series:'series',category:'day21'},{run:'run',sample:'two',series:'series',category:'day21'}]
-test('current fully displayed Holm-significant groups get markers; stale and partial groups do not',()=>{
+test('current fully displayed groups get a place for their p-value; stale and partial groups do not',()=>{
  const evidence=resultEvidence(result,points,1)[0]
- assert.equal(evidence.status,'significant');assert.equal(evidence.mark,'*');assert.equal(evidence.p,.003)
- const historical=resultEvidence(result,points,2)[0];assert.equal(historical.status,'historical');assert.equal(historical.mark,undefined)
- const partial=resultEvidence(result,points.slice(0,1),1)[0];assert.equal(partial.partial,true);assert.equal(partial.mark,undefined)
- const split=resultEvidence(result,[points[0],{...points[1],category:'day28'}],1)[0];assert.equal(split.mark,undefined)
+ assert.equal(evidence.status,'significant');assert.equal(evidence.category,'day21');assert.equal(evidence.p,.003)
+ const historical=resultEvidence(result,points,2)[0];assert.equal(historical.status,'historical');assert.equal(historical.category,undefined)
+ const partial=resultEvidence(result,points.slice(0,1),1)[0];assert.equal(partial.partial,true);assert.equal(partial.category,undefined)
+ const split=resultEvidence(result,[points[0],{...points[1],category:'day28'}],1)[0];assert.equal(split.category,undefined)
 })
-test('raw p-values, descriptive mode, and unconfirmed designs cannot generate significance markers',()=>{
+test('raw p-values and descriptive mode cannot generate a p-value in the figure',()=>{
  const descriptive={...result,statistics:{...result.statistics,method:'descriptive'}}
  assert.equal(resultEvidence(descriptive,points,1)[0].status,'not_tested')
  const corrected={...result,statistics:{...result.statistics,comparisons:[{...result.statistics.comparisons[0],p_value:.001,adjusted_p_value:.2}]}}
  assert.equal(resultEvidence(corrected,points,1)[0].status,'not_significant')
- assert.equal(resultEvidence({...result,experiment_design:{confirmed:false,design_type:'independent'}},points,1)[0].mark,undefined)
+ assert.equal(resultEvidence(corrected,points,1)[0].p,.2)
 })
 
 test('per-plot settings, shared quantity defaults and style propagation have explicit scope',async()=>{
@@ -74,6 +74,6 @@ test('error bars are automatic unless chosen otherwise',async()=>{
  const {cleanStyle,automaticYRange}=await load('plotOptions')
  assert.equal(cleanStyle({}).errorBars,'auto');assert.equal(cleanStyle({errorBars:'always'}).errorBars,'always');assert.equal(cleanStyle({errorBars:'x'}).errorBars,'auto')
  const two=[1,4].map((value,i)=>({sample:`s${i}`,run:'r',series:'s',category:'c',values:[value]}))
- const wide=automaticYRange(two,'expression','log2',[],'always'),tight=automaticYRange(two,'expression','log2',[],'auto')
+ const wide=automaticYRange(two,'expression','log2',[],{errorBars:'always',spread:'sd'}),tight=automaticYRange(two,'expression','log2',[],{errorBars:'auto',spread:'sd'})
  assert.ok(wide[1]>tight[1]&&wide[0]<tight[0],'an axis makes no room for error bars that are not drawn')
 })

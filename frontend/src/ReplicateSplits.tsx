@@ -5,7 +5,7 @@ import './replicateSplits.css'
 
 export type {SplitChange}
 
-type Actions={busy:boolean;records:RawRecord[];onSplit:(changes:SplitChange[])=>void;onConfirm:(run:string)=>void;onUndo:(run:string)=>void;onLayout:()=>void}
+type Actions={busy:boolean;records:RawRecord[];onSplit:(changes:SplitChange[])=>void;onConfirm:(runs:string[])=>void;onUndo:(run:string)=>void;onLayout:()=>void}
 type Props=Actions&{splits:ReplicateSplit[];suggestions:ReplicateSplit[];runName:(id:string)=>string}
 
 /** One name on the wells of several cultures: what the workbench assumed, and every way to correct it. */
@@ -31,10 +31,10 @@ function SplitRow({split,...actions}:Pick<Actions,'busy'|'records'|'onSplit'>&{s
 }
 
 /** What the wells were read as, per condition, with every way to change it. */
-export function ReplicateEditor({run,splits,onConfirm,...actions}:Omit<Actions,'onConfirm'>&{run:string;splits:ReplicateSplit[];onConfirm?:()=>void}) {
+export function ReplicateEditor({run,splits,...actions}:Omit<Actions,'onConfirm'>&{run:string;splits:ReplicateSplit[]}) {
  return <><div className="results-table-wrap"><table className="split-table"><thead><tr><th>Condition</th><th>Read as</th><th>One culture</th><th>Wells of each culture</th></tr></thead>
   <tbody>{splits.map(split=><SplitRow key={`${splitPlace(split)}:${split.sample}`} split={split} {...actions}/>)}</tbody></table></div>
-  <div className="question-actions">{onConfirm&&<button disabled={actions.busy} onClick={onConfirm}>This is correct</button>}<button className="quiet-button" onClick={actions.onLayout}>Move individual wells</button><button className="quiet-button" disabled={actions.busy} onClick={()=>actions.onUndo(run)}>Undo the split</button></div></>
+  <div className="question-actions"><button className="quiet-button" onClick={actions.onLayout}>Move individual wells</button><button className="quiet-button" disabled={actions.busy} onClick={()=>actions.onUndo(run)}>Undo the split</button></div></>
 }
 
 /** When other arrangements fit as well, the plate cannot tell which wells belong together: the scientist chooses. */
@@ -58,8 +58,8 @@ function RunSplits({run,title,splits,suggestions,...actions}:Actions&{run:string
     :<><p className="eyebrow">Assumed replicates{title?` · ${title}`:''}</p><h3>{readings(splits).map(entry=>entry.text).join('; ')}: is this right?</h3>
      <p>Each condition had one name on all its wells. The workbench read the separate cultures from their position on the plate and numbered them .1, .2, .3. The number of cultures is n. Fold changes are available now; p-values wait until you confirm.</p>
      <ArrangementQuestion splits={splits} busy={actions.busy} onSplit={actions.onSplit}/></>}
-    <details className="split-editor" open={open} onToggle={event=>setOpen(event.currentTarget.open)}><summary>Check or change the wells of each culture</summary><ReplicateEditor run={run} splits={splits} {...actions} onConfirm={undefined}/></details></div>
-   {!confirmed&&<div className="question-actions"><button disabled={actions.busy} onClick={()=>actions.onConfirm(run)}>This is correct</button></div>}
+    <details className="split-editor" open={open} onToggle={event=>setOpen(event.currentTarget.open)}><summary>Check or change the wells of each culture</summary><ReplicateEditor run={run} splits={splits} busy={actions.busy} records={actions.records} onSplit={actions.onSplit} onUndo={actions.onUndo} onLayout={actions.onLayout}/></details></div>
+   {!confirmed&&<div className="question-actions"><button disabled={actions.busy} onClick={()=>actions.onConfirm([run])}>This is correct</button></div>}
   </section>}
   {suggestions.length>0&&<section className="next-step replicate-splits" aria-label={`Shared sample names${title?` in ${title}`:''}`}>
    <div><p className="eyebrow">Shared sample names{title?` · ${title}`:''}</p><h3>Are these wells separate cultures?</h3>

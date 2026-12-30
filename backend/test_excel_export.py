@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 
 import backend.app as api
 from backend.qpcr_engine.calculations import summarize_results
+from backend.qpcr_engine.confirmation import Reading, with_open_questions
 from backend.qpcr_engine.excel_export import Export, MissingPackage, workbook_bytes
 from backend.qpcr_engine.library import current_results
 from backend.qpcr_engine.review import measurement_id
@@ -134,7 +135,7 @@ def test_every_step_from_ct_to_fold_change_is_a_formula():
 
 def test_the_summary_describes_each_condition_as_the_chart_does():
     rows = records()
-    result = calculate(rows, statistics_method="welch", assumptions_confirmed=True)
+    result = calculate(rows, statistics_method="welch")
     content = export([result], rows)
     summary = {r["Condition"]: r for r in Sheets(content).rows("Summary")}
     # A control stands before what is compared with it, as in the charts.
@@ -151,9 +152,16 @@ def test_the_summary_describes_each_condition_as_the_chart_does():
     assert {r["Condition"]: r["Fold change"] for r in stored(content, "Summary")} == pytest.approx({c: r["Fold change"] for c, r in summary.items()})
 
 
-def test_p_values_are_the_fixed_values_of_the_app():
-    rows = records()
-    result = calculate(rows, statistics_method="welch", assumptions_confirmed=True)
+def uneven_records():
+    """Cultures that differ from each other, and not in the same way in every condition."""
+    return [{**r, "ct": r["ct"] + (.2 * int(r["sample"][-1]) ** 2 + (.1 * int(r["sample"][-1]) if r["sample"] in ("CMV + DOX.1", "25 nm p21.3") else 0)
+                                   if r["assay"] == "LUC" else 0)} for r in records()]
+
+
+@pytest.mark.parametrize("method,name", [("welch", "Welch’s t-test on ΔCt, two-sided"), ("paired", "Paired t-test on ΔCt, two-sided, 3 pairs")])
+def test_p_values_are_the_fixed_values_of_the_app(method, name):
+    rows = uneven_records()
+    result = calculate(rows, statistics_method=method)
     sheet = load_workbook(BytesIO(export([result], rows)))["Summary"]
     header = [c.value for c in sheet[1]]
     found = {row[header.index("Condition")].value: row for row in sheet.iter_rows(min_row=2)}
@@ -161,8 +169,21 @@ def test_p_values_are_the_fixed_values_of_the_app():
         row = found[comparison["condition"]]
         assert row[header.index("p-value (from the app)")].value == pytest.approx(comparison["p_value"])
         assert row[header.index("Adjusted p-value (from the app)")].value == pytest.approx(comparison["adjusted_p_value"])
-        assert "Welch" in row[header.index("Significance test")].value
+        assert row[header.index("Significance test")].value == name
     assert found["CMV - DOX"][header.index("p-value (from the app)")].value is None
+
+
+def test_a_p_value_that_waits_is_not_in_the_file():
+    rows = uneven_records()
+    result = with_open_questions(calculate(rows, statistics_method="paired"), Reading({}, [], {}))
+    content = export([result], rows)
+    found = next(r for r in stored(content, "Summary") if r["Condition"] == "CMV + DOX")
+    assert found["p-value (from the app)"] is None and found["Adjusted p-value (from the app)"] is None
+    assert found["Significance test"].startswith("No p-value yet: Confirm first")
+    lines = settings(content)
+    assert "No p-values yet" in lines["Significance test"][0] and "Replicates" not in lines
+    confirmed = settings(export([calculate(rows, statistics_method="paired")], rows))
+    assert "share a day, passage or donor" in confirmed["Replicates"][0]
 
 
 def test_titles_wells_and_ones_are_readable():
@@ -353,7 +374,7 @@ def test_each_calculation_keeps_its_own_correction_and_time():
     rows = [*first, *(r for r in second if r["assay"] == "IL6")]
 
     def saved(own, batch, planned, minute):
-        result = calculate(own, statistics_method="welch", assumptions_confirmed=True)
+        result = calculate(own, statistics_method="welch")
         return {**result, "batch_id": batch, "created_at": f"2026-12-29T12:{minute}:03+00:00", "statistics": {**result["statistics"], "batch_planned_comparison_count": planned}}
     lines = settings(export([saved(first, "b1", 4, 10), saved(second, "b2", 2, 20)], rows))
     assert len(lines["Significance test"]) == 2

@@ -47,8 +47,8 @@ def test_baseline_group_and_biological_fold_summary():
 
 
 def test_technical_well_duplication_does_not_increase_biological_n_or_change_inference():
-    first = calculate(statistics_method='welch', assumptions_confirmed=True)
-    duplicated = calculate(records()*5, statistics_method='welch', assumptions_confirmed=True)
+    first = calculate(statistics_method='welch')
+    duplicated = calculate(records()*5, statistics_method='welch')
     assert first['statistics'] == duplicated['statistics']
     comparisons = first['statistics']['comparisons']
     assert all(c['n']==2 and c['control_n']==2 for c in comparisons)
@@ -64,11 +64,6 @@ def test_small_constant_and_assessable_normality():
     assert normality([1,2])['p_value'] is None
     assert normality([1,1,1])['p_value'] is None
     assert 0 <= normality([1,2,3,4,5])['p_value'] <= 1
-
-
-def test_welch_requires_confirmation():
-    with pytest.raises(ValueError, match='Confirm'):
-        calculate(statistics_method='welch')
 
 
 def test_control_and_treatment_cannot_share_condition():
@@ -100,7 +95,7 @@ def test_exclusion_preserves_raw_and_cannot_exclude_baseline():
 
 def test_zero_variance_comparison_not_tested():
     rows = [dict(sample=s, assay=a, ct=ct) for s in ['base.1','base.2','drug.1','drug.2'] for a,ct in [('T',22),('R',20)]]
-    result = calculate(rows, statistics_method='welch', assumptions_confirmed=True)
+    result = calculate(rows, statistics_method='welch')
     assert result['statistics']['comparisons'][0]['status']=='not_tested'
     assert result['statistics']['comparisons'][0]['p_value'] is None
 
@@ -164,7 +159,7 @@ def test_unknown_assignment_rejected():
 def test_welch_contrast_matches_manual_standard_error_and_degrees_of_freedom():
     from math import sqrt
     from scipy.stats import t
-    result = calculate(statistics_method='welch', assumptions_confirmed=True)
+    result = calculate(statistics_method='welch')
     comparison = result['statistics']['comparisons'][0]
     # Treatment Delta Ct [0, 1], baseline [2, 4]: sample variances 0.5 and 2.
     standard_error = sqrt(0.5/2 + 2/2)
@@ -179,7 +174,7 @@ def test_welch_contrast_matches_manual_standard_error_and_degrees_of_freedom():
 def test_unestimable_comparisons_remain_in_holm_family():
     rows = records()
     rows = [r for r in rows if r['sample']!='other.2']
-    result = calculate(rows, statistics_method='welch', assumptions_confirmed=True)
+    result = calculate(rows, statistics_method='welch')
     comparisons = result['statistics']['comparisons']
     assert result['statistics']['planned_comparison_count']==2
     assert result['statistics']['tested_comparison_count']==1
@@ -241,10 +236,10 @@ def test_biological_labels_not_silently_classified_as_technical(name):
 
 
 def test_technical_controls_do_not_affect_normalization_groups_or_statistics():
-    original = calculate(statistics_method='welch', assumptions_confirmed=True)
+    original = calculate(statistics_method='welch')
     rows = records()+[dict(sample='H₂O control', assay='T', ct=10),dict(sample='H₂O control', assay='R',ct=35)]
     groups = original['sample_groups'] | {'H₂O control':'water must not become a biological group'}
-    result = calculate(rows, sample_groups=groups, statistics_method='welch', assumptions_confirmed=True)
+    result = calculate(rows, sample_groups=groups, statistics_method='welch')
     assert result['samples'] == original['samples']
     assert result['statistics'] == original['statistics']
     assert result['technical_control_samples'] == ['H₂O control']
@@ -293,7 +288,7 @@ def prepare_batch_experiment(tmp_path, monkeypatch):
 def test_batch_saves_every_valid_target_and_corrects_across_all_targets(tmp_path, monkeypatch):
     api,project,experiment=prepare_batch_experiment(tmp_path,monkeypatch)
     payload=api.BatchAnalysisRequest(target_assays=['T','T2','UNDET'],reference_assays=['R'],baseline_samples=['base.1','base.2'],
-        experiment_design=api.ExperimentDesign(time_origin='transfection',experimental_unit='independent culture well',design_type='independent',confirmed=True),run_id=experiment['runs'][0]['id'],sample_groups={s:s.rsplit('.',1)[0] for s in ['base.1','base.2','drug.1','drug.2','other.1','other.2']},statistics_method='welch',assumptions_confirmed=True)
+        experiment_design=api.ExperimentDesign(time_origin='transfection',experimental_unit='independent culture well',design_type='independent',confirmed=True),run_id=experiment['runs'][0]['id'],sample_groups={s:s.rsplit('.',1)[0] for s in ['base.1','base.2','drug.1','drug.2','other.1','other.2']},statistics_method='welch')
     api.update_experiment_design(project['id'],experiment['id'],payload.experiment_design)
     result=api.analyze_batch(project['id'],experiment['id'],payload)
     assert len(result['results'])==2

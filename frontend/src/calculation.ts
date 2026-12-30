@@ -1,5 +1,6 @@
 import {mean} from './plotData'
 import {foldSummary,type YScale} from './logScale'
+import type {Spread} from './errorBars'
 import type {AnalysisResult,RawRecord,SampleRow} from './types'
 
 export type WellCt={well:string|null;ct:number}
@@ -61,15 +62,15 @@ export function calculationSteps(result:AnalysisResult,sample:string,records:Wel
   reproduces:close(foldChange,row.fold_change)&&close(deltaCt,row.delta_ct)}
 }
 
-export type ConditionStep={condition:string;cultures:{sample:string;foldChange:number}[];center:number;sd:number|null;scale:YScale}
+export type ConditionStep={condition:string;cultures:{sample:string;foldChange:number}[];center:number;/** SD on the scale of the axis. */sd:number|null;/** What the error bars show: this SD, or the SEM made from it. */spread:number|null;spreadKind:Spread;scale:YScale}
 
 /** How the cultures of one condition become the line and whiskers in the figure; shown leaves out what a filter hides. */
-export function conditionStep(result:AnalysisResult,sample:string,scale:YScale,shown:(sample:string)=>boolean=()=>true):ConditionStep|null {
+export function conditionStep(result:AnalysisResult,sample:string,scale:YScale,shown:(sample:string)=>boolean=()=>true,spreadKind:Spread='sd'):ConditionStep|null {
  const condition=result.sample_groups?.[sample]
  if(!condition)return null
  const cultures=result.samples.flatMap(row=>result.sample_groups?.[row.sample]===condition&&row.fold_change!=null&&shown(row.sample)?[{sample:row.sample,foldChange:row.fold_change}]:[])
- const summary=foldSummary(cultures.map(culture=>culture.foldChange),scale)
- return summary&&{condition,cultures,center:summary.center,sd:summary.sd,scale}
+ const values=cultures.map(culture=>culture.foldChange),summary=foldSummary(values,scale),drawn=foldSummary(values,scale,spreadKind)
+ return summary&&{condition,cultures,center:summary.center,sd:summary.spread,spread:drawn?.spread??null,spreadKind,scale}
 }
 
 /** The culture to explain before one is clicked: a treated one with a result, because a control only shows 1×. */

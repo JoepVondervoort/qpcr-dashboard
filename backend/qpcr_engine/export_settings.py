@@ -5,11 +5,14 @@ from typing import Any, Callable, NamedTuple
 
 from .export_rows import REPLACED, CultureRow, natural, reasons_to_check
 from .review import measurement_id
+from .significance import PAIRED, TESTS, WELCH
 
 Record = dict[str, Any]
 Result = dict[str, Any]
 
-_DESIGNS = {"independent": "Independent cultures", "paired": "Paired", "blocked": "Blocked", "repeated": "Repeated measurements"}
+# What the scientist said about the replicates, by the test it leads to.
+_REPLICATES = {WELCH: "Separate cultures of one batch; replicate 1 of one condition has nothing in particular to do with replicate 1 of another.",
+               PAIRED: "Replicates with the same number (or the same biological unit) share a day, passage or donor."}
 
 HOW_TO_READ = [
     ("Summary sheet", "One row per gene and condition. The numbers come from the Replicates sheet."),
@@ -83,17 +86,21 @@ def _status(result: Result, revision: int, replaced: frozenset[tuple[str, str]])
 def _statistics(result: Result) -> tuple[str, str]:
     """The test, and the calculation whose comparisons were corrected together."""
     statistics = result.get("statistics") or {}
-    if statistics.get("method") != "welch":
+    test = TESTS.get(statistics.get("method", ""))
+    if test is None:
         return "No significance test", ""
+    if statistics.get("waiting"):
+        return f"{test}. No p-values yet: {statistics['waiting']}", ""
     planned = statistics.get("batch_planned_comparison_count") or statistics.get("planned_comparison_count")
-    text = f"Welch’s t-test on ΔCt, two-sided. Holm correction for {planned} comparison{'' if planned == 1 else 's'}. {statistics.get('family', '')}. {statistics.get('software', '')}"
+    text = f"{test}. Holm correction for {planned} comparison{'' if planned == 1 else 's'}. {statistics.get('family', '')}. {statistics.get('software', '')}"
     return text.strip(), result.get("batch_id") or result["target_assay"]
 
 
 def _design(result: Result) -> list[Line]:
     design = result.get("experiment_design") or {}
-    kind = _DESIGNS.get(design.get("design_type", ""))
-    return [*([Line("Experimental design", f"{kind}{'' if design.get('confirmed') else ' (not confirmed)'}")] if kind else []),
+    statistics = result.get("statistics") or {}
+    shared = None if statistics.get("waiting") else _REPLICATES.get(statistics.get("method", ""))
+    return [*([Line("Replicates", shared)] if shared else []),
             *(Line(label, design[key]) for label, key in [("One replicate is", "experimental_unit"), ("Time is counted from", "time_origin"),
                                                           ("Note on reference genes", "reference_validation_note")] if design.get(key)),
             Line("Amplification efficiency", design.get("efficiency_note") or "Taken as 100% for every gene: one cycle is a factor of two.")]

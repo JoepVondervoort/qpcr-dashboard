@@ -210,11 +210,13 @@ Each culture is one point in the figures, and the number of cultures is n.
 This is an assumption, and the workbench says so above the results until you answer. The answer is one click, and **Check** opens the
 details:
 
-- **This is correct** confirms it. Fold changes do not wait for this; significance tests do,
-  because n decides the p-value.
+- **This is correct** confirms it, together with the question about the significance test below it
+  (see [Statistics](#8-statistics)). Fold changes do not wait for this; p-values do, because they
+  depend on n.
 - **Change the replicates** sets another number of qPCR wells per culture for a condition,
   lets you move individual wells in the plate layout, or undoes the split. Changing the
-  split withdraws the confirmation for that condition.
+  split withdraws the confirmation for that condition, and takes the p-values away until you
+  confirm again.
 
 Names whose wells do not divide evenly are left for you to name. More than 6 cultures under
 one name are offered, never assumed. Names that already end in a replicate number are not
@@ -258,6 +260,12 @@ number, separate from the condition and the day or hour. The LAD081 100% and 150
 series are recognized across days 0, 21 and 28. Confluency and the HDFn, HeLa and
 AF22 cell-line naming conventions are recognized; other cell lines appear as
 **Not annotated** until you assign them.
+
+**Cell line and confluency.** A cell line or confluency that you fill in under **Individual
+samples & optional fields** becomes part of the condition: p21 in HeLa and p21 in HEK293 are
+**HeLa · p21** and **HEK293 · p21** in the setup, the calculation, the figures and the exports.
+Every condition in **Check samples** is one condition everywhere. A name that already
+says it, such as `IMR90_p21`, stays as it is.
 
 Time points are read from spellings such as `day 0`, `Day21`, `d7`, `72h` and
 `48 hpt`, and also when the day is attached with an underscore (`_day0`,
@@ -317,8 +325,8 @@ saved assignments.
 - A condition cannot mix control and treatment samples.
 - To exclude a culture from the analysis, enter a reason. Clearing the
   reason restores it. The original upload and measurements are never changed.
-- Sample name suffixes never define pairing or a repeated-measures design. Lines in
-  time-course figures connect condition means only.
+- Cultures are only paired in a test when you say that they belong together (see
+  [Statistics](#8-statistics)). Lines in time-course figures connect condition means only.
 
 **Technical controls.** Water, no-template, mastermix-only and no-RT labels (for
 example H2O, H₂O, H2O_1, H20, water, NTC, mm, mastermix, -RT and noRT) are recognized
@@ -329,11 +337,11 @@ condition summaries and statistical tests. Check the inferred roles and
 correct any misclassification. A technical control cannot be what conditions are
 compared with unless you change its role.
 
-**Design.** Under **Advanced settings** in **Choose comparisons**, record the time
-origin, time unit, experimental unit and study design explicitly. These choices
-are saved with **Save and go to step 3**. The
-time-axis title can be edited, for example to "Days after transfection" or another
-time origin.
+**About the experiment.** Under **Advanced settings** in **Choose comparisons** you can record what
+time is measured from, what one replicate is, and why you chose these reference genes. This is
+optional. The notes are saved with each result and stand in the Excel file, so changing them later
+asks for a new calculation. The title of the time axis can be changed too, for example to "Days after
+transfection".
 
 ## 4. Normalization
 
@@ -358,6 +366,7 @@ that failed is still suggested by its name: **Check samples** warns about it, an
 fills it in where the names make it clear:
 
 - day-0 samples, or scrambled samples (`scrambled`, `scrmbl`, `scrb`) when there is no day 0;
+- from the same cell line and confluency, when these are filled in;
 - at the same concentration, when the control was measured at several concentrations;
 - `CMV - DOX` for `CMV + DOX`: the same name with a minus instead of a plus.
 
@@ -370,27 +379,27 @@ QC / no-template controls cannot be comparison controls.
 **Concentrations.** Explicit molar units in sample names (for example `50nM`, `150 nM` or
 `0.05 µM`) are read into **Concentration (nM)** in **Check samples**, where you can correct
 them. Bare numbers without units are not guessed as concentrations. A concentration is
-optional. You may compare a condition with a control at another concentration; the table, the
-result and its exports then say so.
+optional. You may compare a condition with a control at another concentration, or of another
+cell line; the table, the result and its exports then say so.
 
 **Save and go to step 3** saves the comparison choices in the experiment without
 calculating results. They are restored when the experiment is reopened, as long
-as its sample mapping, QC and design revision has not changed. The final
-**Review & calculate** screen shows the genes, references, statistics method and
+as its samples, well exclusions and test have not changed. The final
+**Review & calculate** screen shows the genes, references, significance test and
 control of each condition. **Calculate expression** explicitly creates a new
 saved result; previous calculations remain in History.
 
-Statistical tests, design confirmations, the fold-change threshold and sample
-exclusions are under **Advanced settings**. Descriptive results are the default.
-Welch tests require a saved independent-group design and explicit confirmation of
-the assumptions; a sample-name suffix cannot establish independence.
+**Replicates and significance test**, below the table, asks what the replicates share; the answer
+decides the test (see [Statistics](#8-statistics)). You can also calculate first and answer later. The
+fold-change threshold and the exclusion of whole cultures are under **Advanced settings**.
 
-Condition summaries, figures and Welch comparisons keep doses separate, including
+Condition summaries, figures and tests keep doses separate, including
 when their condition or series labels are otherwise identical. Holm correction
 still covers the complete declared family across concentrations and target genes.
 Exports retain each sample's concentration and the controls actually used. Older
 saved results that used one shared control across doses are marked out of date;
-recalculating creates a new version and leaves the historical calculation intact.
+recalculating creates a new version and leaves the historical calculation intact. The same
+holds for saved results that put cultures of two cell lines or confluencies in one condition.
 
 By default every non-reference gene in the run is calculated. Clear that option to
 analyze a single target gene. Each target with a valid result is saved as its own
@@ -578,13 +587,13 @@ name. Three views show the same wells:
 **Things to check.** One line above the results counts what needs your attention, for
 example **3 things to check**, and shows the most urgent point with a button that resolves
 it, such as **Recalculate results** when results are out of date. **Check** opens the whole
-list: how the replicates were read, open QC findings, sample names, the study design and
+list: how the replicates were read and what they share, open QC findings, sample names and
 changes that are not calculated yet. Most points can be answered there, without leaving
 the results.
 
 **Overview** starts with the chart of one gene. Choose another one under **Gene**, or click a
 cell in the heatmap below. Beside the chart are the numbers it shows: the fold change
-×/÷ SD (or Ct ± SD) and n of each condition, the reference genes, the control, and any open
+×/÷ SD or SEM (or Ct ± SD) and n of each condition, the reference genes, the control, and any open
 QC findings. The tabs above the chart switch to Target Ct, Reference Ct, QC review and
 Statistics for the same gene.
 
@@ -647,22 +656,40 @@ Choose a run and gene in the **Statistics** tab to see replicate summaries and
 normality diagnostics. **Why these statistics, and what do they mean?** explains the reasoning, the test
 assumptions and how to interpret the results.
 
-**Inference.** Descriptive output is the default.
+**Which test?** The workbench asks one question, because the plate cannot answer it: *What does
+replicate 1 of one condition share with replicate 1 of another?*
 
-- Welch comparisons between independent groups are available only after you confirm
-  an independent-group design and the distribution assumptions.
-- Repeated biological-unit IDs within a run block independent-group inference.
-  Paired, blocked, repeated-measure and factorial designs are reported descriptively.
-- Holm correction covers all planned condition-versus-control comparisons in a
-  saved analysis. In single-gene mode, that is the comparisons for that gene. When all
-  targets are calculated together, it is every planned gene and condition comparison
-  in that batch and run. Comparisons that cannot be estimated stay in the family, which
-  is conservative. Separate runs and batches are not corrected together.
-- With two cultures, normality cannot be assessed and any requested
-  assumption-based test is exploratory.
-- Raw Ct plots are descriptive. qPCR wells never enter a statistical test as
-  replicates.
-- No protocol-specific success rule for positive controls is applied.
+| Your answer | Test | What it compares |
+| --- | --- | --- |
+| **Nothing specific: all cultures come from one batch** (suggested) | Welch's t-test | the ΔCt of the cultures of a condition with those of its control |
+| **The same day, passage or donor** | paired t-test | each culture with the control culture of the same replicate |
+| **Something else, or no test** | none | fold changes only |
+
+For the paired test, a table lists which culture is paired with which, before anything is calculated.
+Partners have the same replicate number, or the same **biological unit** if you filled that in for all
+of them. A culture without a partner is left out of the test and named; it stays in the fold change.
+
+**P-values wait for you.** Fold changes, dots and error bars are shown right away. The p-values appear
+after you confirm the replicates with **This is correct**, above the results or in **Choose
+comparisons**. Until then the figure says what is missing. If the answer leads to another test than
+the saved result has, the button above the results also calculates again. Changing the split or
+the answer takes the p-values away until you confirm again, and so do plates that you add later.
+
+**How the p-values are calculated**
+
+- Both tests are two-sided and use ΔCt, not fold change, because ΔCt is on a log scale. The unit is the
+  culture: its qPCR wells are averaged first and never count as replicates.
+- Holm's correction takes into account how many comparisons were made: every gene and condition
+  that was calculated together in one run. A comparison that could not be tested still counts,
+  which is cautious. Separate runs and calculations are not corrected together.
+- When all cultures come from one experiment, a p-value says how clear the difference is in that
+  experiment, not whether it returns when you repeat it. The legend says so.
+- With two cultures per condition a test is possible but exploratory, and normality cannot be checked.
+- When there is no p-value, the reason is given: for example fewer than two cultures, no variation
+  between them, or pairs that are unclear.
+- If cultures share a biological unit, Welch's test would count them as separate while they are not. The
+  workbench then gives no p-value and points to the paired test.
+- Raw Ct figures are not tested, and no success rule for positive controls is applied.
 
 **Distribution & normality** (in QC review and Statistics) shows dot
 plots of the ΔCt of each culture and normal probability plots, computed with SciPy's
@@ -674,26 +701,49 @@ than three observations or constant values are marked as not assessable. The
 diagnostic data can be downloaded as JSON and the plots as SVG. Older analyses
 without probability-plot data need a new calculation to show the plot.
 
-**Significance markers.** An expression plot shows `*` for a condition only when all
-of the following hold: the result is current and fully displayed, it covers a single
-location, and its saved Welch comparison has a Holm-adjusted p-value below the
-recorded alpha. Raw p-values and screening-threshold crossings never produce a
-marker. Descriptive or unconfirmed analyses, filtered subsets and historical results
-show an explanation instead. Filters never rerun a test. Exact adjusted p-values,
-n and the reasons for each result are listed below each figure.
-**View options → Show significance markers** hides the markers without hiding the results.
+**P-values in the figures.** Choose under **P-values**, above the figure, how they are written. The
+choice counts for every figure of the experiment and is remembered:
+
+- **Exact values** (default): `p = 0.012`, or only `0.012` in a small figure. When even that does not
+  fit, the figure uses stars; what they mean stands below the figure, and in the **Reading guide** of
+  **All genes**. Below 0.001 it says `p < 0.001`. Rounding never moves
+  a value across 0.05.
+- **Stars**: `*` p < 0.05, `**` p < 0.01, `***` p < 0.001 and `ns` for the rest.
+- **None**: no marks. The table below the figure stays.
+
+Every value is the Holm-adjusted one. The legend text names the test, what each condition is compared
+with and the number of comparisons. Open the line below a figure for all adjusted p-values, n and the
+result in words. A mark is only drawn when the result is up to date and all cultures of the condition
+are shown, because filters never rerun a test. Two conditions that stand at the same place in a time
+course get no mark either; the table says so.
 
 ## 9. Figures
 
 **Marks.** Every culture is one dot, in every figure and also on top of bars. A horizontal line
 (or the bar) shows the mean of the condition. Raw Ct figures also show the qPCR wells as small
-faint dots. Among conditions without time points, controls are grey. Bars start at 1×, because
-1× means no change.
+faint dots. Among conditions without time points, controls are grey.
 
-**Error bars** show the SD, from 3 cultures per condition. With one or two cultures an SD says
-little about the spread, so only the dots are shown. **Settings → Style & colors → Error bars**
-can also show them always (from 2 cultures) or never. The numbers beside the chart always give
-the SD.
+**Dots or Bars** above the figure sets how the mean is drawn, in every fold-change figure of the
+experiment. The choice is remembered. On the log₂ axis bars start at 1×, because 1× means no change; on a
+linear axis they start at 0. For the classic bar chart, choose **Bars** and set
+**View options → Expression axis** to **Linear fold change**.
+
+**Error bars** go up and down from the mean, on dots and on bars. Choose what they show above the
+figure; the choice counts for every figure of the experiment:
+
+| Error bars | What they say | How |
+| --- | --- | --- |
+| **SD** (default) | how much the cultures differ from each other | sample SD of the cultures |
+| **SEM** | how precisely their mean is known | SD ÷ √n, so it shrinks with more cultures |
+| **None** | only the dots and the mean | |
+
+The figure, its exported files, its legend text and the numbers beside it name the one you chose. The
+Excel file always gives the SD. **How was
+this calculated?** shows how the SEM follows from the SD.
+
+Error bars are drawn from 3 cultures per condition, because the spread of two says little. With
+two cultures, **Show them for 2** (under the figure, or above **All genes**) draws them too. A single plot can differ:
+**Settings → Style & colors**, then **Save this plot**.
 
 **Under each condition** the axis states n, the number of cultures, and the name.
 
@@ -708,7 +758,9 @@ the SD.
 
 **Expression axis.** The default is a log₂ fold-change axis, so 0.5× and 2× are the
 same distance from 1×. On this axis the line (or bar) and whiskers show the geometric mean
-×/÷ geometric SD, which is the mean ± SD of log₂ fold change (−ΔΔCt). The heatmap,
+×/÷ geometric SD, which is the mean ± SD of log₂ fold change (−ΔΔCt), or the same with the SEM.
+Such error bars look equally long up and down on this axis, but not in fold changes: 4× ×/÷ 2 runs
+from 2× to 8×. A linear axis shows the arithmetic mean ± SD or SEM. The heatmap,
 Gene explorer and Key changes use the same geometric mean, so a control
 reads exactly 1×. The Statistics cards show the arithmetic mean saved with each
 analysis and state that they do. Ticks read as fold changes (0.25×, 0.5×, 1×, 2×);
@@ -752,7 +804,7 @@ counts as a culture.
 
 **View options → Axes & colors** sets shared or individual Y scales for
 expression and for Ct. Shared ranges include the selected genes, the cultures
-and their SD; Ct ranges also include technical controls. Pinning and
+and their error bars; Ct ranges also include technical controls. Pinning and
 search do not change shared ranges. Numeric X limits use proportional time and save
 their time unit. A plot with an incompatible time unit falls back to an automatic X
 axis and says so.
@@ -782,7 +834,7 @@ so it does not depend on fonts installed on the computer.
 sheets:
 
 - **Summary**: one row per gene and condition, with its control, the number of cultures, fold change,
-  log2 fold change, the spread between cultures and, if you chose a test, the p-values.
+  log2 fold change, the spread between cultures, the test and its p-values, or why there are none.
 - **Replicates**: one row per gene and culture, with the wells, the Ct of every qPCR well and each step
   to the fold change.
 - **Settings**: reference genes, controls, what was left out and why, the test, genes and runs without
@@ -845,8 +897,8 @@ Every calculation is saved as a new version with its settings and input hashes.
 row. Expand a row to open a gene's saved result or download its results and settings
 as JSON, or download the whole calculation with **Excel**. Results saved by earlier releases are kept when the database is opened.
 
-Saved changes to the sample mapping, design or well exclusions increase the analysis
-revision. Existing results are then marked as out of date, and
+Saved changes to the samples, the significance test, the notes about the experiment or the well
+exclusions increase the analysis revision. Existing results are then marked as out of date, and
 **Recalculate results** creates new versions with the saved reference genes and
 controls and the current setup. Unsaved setup edits are never applied or discarded
 silently. The overview shows one consistent set of settings per run; earlier

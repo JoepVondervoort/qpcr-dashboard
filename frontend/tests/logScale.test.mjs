@@ -61,7 +61,7 @@ test('log summaries are geometric mean x/÷ SD; linear summaries clip at zero',(
  const linear=foldSummary([0.1,3],'linear')
  assert.equal(linear.center,1.55);assert.equal(linear.lower,0);assert.ok(linear.upper>3)
  assert.equal(foldSummary([],'log2'),null)
- const single=foldSummary([4],'log2');assert.equal(single.center,4);assert.equal(single.upper,4);assert.equal(single.sd,null)
+ const single=foldSummary([4],'log2');assert.equal(single.center,4);assert.equal(single.upper,4);assert.equal(single.spread,null)
 })
 
 test('expression axes default to log2 and reject non-positive log limits',()=>{

@@ -39,6 +39,9 @@
 .inspector-tabs button:hover { color:var(--ink); }
 .inspector-tabs button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
 .figure-actions .inline-check { margin:0 4px 0 6px; white-space:nowrap; }
+.error-bar-select { display:inline-flex; align-items:center; gap:6px; margin:0; color:var(--ink-soft); font-size:var(--text-sm); white-space:nowrap; }
+.figure-actions .error-bar-select { margin:0 4px 0 8px; }
+.figure-actions .error-bar-select select { height:30px; }
 .figure-readout th { padding-right:8px; white-space:normal; line-height:1.35; }
 .figure-readout th small { margin-left:6px; color:var(--muted); font-size:var(--text-xs); font-weight:400; }
 

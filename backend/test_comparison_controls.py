@@ -45,7 +45,7 @@ def test_every_condition_uses_its_own_control_without_entering_a_dose():
 
 
 def test_welch_tests_compare_each_condition_with_its_own_control():
-    result = calculate(statistics_method="welch", assumptions_confirmed=True)
+    result = calculate(statistics_method="welch")
     assert all(c["status"] == "tested" and c["control_n"] == 3 for c in result["statistics"]["comparisons"])
     assert "own control" in result["statistics"]["family"]
 
@@ -93,7 +93,7 @@ def test_no_usable_control_at_all_is_an_error():
 
 def test_a_failed_control_is_never_counted_as_a_treatment():
     """The tests planned stay the treatments, whether or not a control worked."""
-    welch = dict(statistics_method="welch", assumptions_confirmed=True)
+    welch = dict(statistics_method="welch")
     result = calculate(rows(missing=[("CMV - DOX", "T")]), **welch)
     assert {c["condition"] for c in result["statistics"]["comparisons"]} == {"25 nm p21", "75 nM p21", "CMV + DOX"}
     assert next(g for g in result["statistics"]["groups"] if g["condition"] == "CMV - DOX")["is_baseline"] is True
@@ -186,18 +186,18 @@ def test_import_splits_shared_names_and_says_so(imported):
 
 def test_fold_changes_need_no_confirmation_but_p_values_do(client, imported):
     path, experiment = imported
-    result = client.post(path + "/analyze-batch", json=request(experiment))
-    assert result.status_code == 200, result.text
-    assert client.patch(path + "/design", json={"time_origin": "Transfection", "design_type": "independent", "experimental_unit": "culture well",
-                                                "confirmed": True}).status_code == 200
-    welch = dict(statistics_method="welch", assumptions_confirmed=True)
-    refused = client.post(path + "/analyze-batch", json=request(experiment, **welch))
-    assert refused.status_code == 422 and "Confirm the replicates" in refused.json()["detail"]
+    assert client.patch(path + "/design", json={"design_type": "independent", "confirmed": True}).status_code == 200
+
+    def calculated():
+        result = client.post(path + "/analyze-batch", json=request(experiment))
+        assert result.status_code == 200, result.text
+        return result.json()["results"][0]
+    waiting = calculated()
+    assert all(r["fold_change"] for r in waiting["samples"]) and "Check the replicates first" in waiting["statistics"]["waiting"]
+    assert {(c["status"], c["p_value"]) for c in waiting["statistics"]["comparisons"]} == {("waiting", None)}
     run = experiment["parsed_summary"]["runs"][0]["id"]
     assert all(s["confirmed"] for s in client.post(path + "/replicate-splits/confirm", json={"run_id": run}).json()["replicate_splits"])
-    tested = client.post(path + "/analyze-batch", json=request(experiment, **welch))
-    assert tested.status_code == 200, tested.text
-    assert {c["n"] for c in tested.json()["results"][0]["statistics"]["comparisons"]} == {3}
+    assert {(c["n"], c["status"]) for c in calculated()["statistics"]["comparisons"]} == {(3, "tested")}
 
 
 def test_changing_and_undoing_the_split(client, imported):

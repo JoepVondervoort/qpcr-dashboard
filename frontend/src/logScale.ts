@@ -1,7 +1,8 @@
-import {mean,sampleSD} from './plotData'
+import {mean} from './plotData'
+import {spreadOf,type Spread} from './errorBars'
 
 export type YScale='linear'|'log2'
-export type FoldSummary={center:number;upper:number;lower:number;sd:number|null}
+export type FoldSummary={center:number;upper:number;lower:number;/** SD or SEM, on the scale of the axis: of log2 fold changes on a log axis. */spread:number|null}
 
 const MAX_LOG_TICKS=9
 /** Between two powers of two: 0.75×, 1.5×, 3×. Labelled while the axis spans at most this many doublings; lower ones (0.375×) are not round. */
@@ -50,11 +51,12 @@ export function foldTickLabel(log2Value:number):string {
 /**
  * Centre and whiskers for biological fold changes. On a log2 axis this is the geometric
  * mean ×/÷ geometric SD (mean ± SD of log2 fold change); on a linear axis, mean ± SD clipped at 0.
+ * With spread "sem" the SEM takes the place of the SD.
  */
-export function foldSummary(values:number[],scale:YScale):FoldSummary|null {
+export function foldSummary(values:number[],scale:YScale,spread:Spread='sd'):FoldSummary|null {
  const usable=scale==='log2'?values.filter(value=>value>0):values
  if(!usable.length)return null
- if(scale==='linear'){const center=mean(usable)!,sd=sampleSD(usable);return {center,sd,upper:center+(sd??0),lower:Math.max(0,center-(sd??0))}}
- const logs=usable.map(Math.log2),m=mean(logs)!,sd=sampleSD(logs)
- return {center:2**m,sd,upper:2**(m+(sd??0)),lower:2**(m-(sd??0))}
+ const placed=scale==='log2'?usable.map(Math.log2):usable,middle=mean(placed)!,reach=spreadOf(placed,spread)
+ const [upper,lower]=[middle+(reach??0),middle-(reach??0)]
+ return scale==='log2'?{center:2**middle,spread:reach,upper:2**upper,lower:2**lower}:{center:middle,spread:reach,upper,lower:Math.max(0,lower)}
 }

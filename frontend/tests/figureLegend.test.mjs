@@ -2,10 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {loadTs} from './loadTs.mjs'
 const {figureLegend,culturesText,errorBarText}=await loadTs('figureLegend')
-const {showsSpread}=await loadTs('plotOptions')
+const {showsSpread}=await loadTs('errorBars')
 
 const base={gene:'SCN1A',kind:'expression',scale:'log2',bars:false,timed:false,control:'Scrambled',sameGroup:true,references:['GAPDH','c1orf43'],shared:'IMR90 LNP1',
- counts:[{label:'Scrambled 50 nM',n:3},{label:'SCN1A 50 nM',n:3}],errorBars:'auto',threshold:null,markers:[],cautions:[]}
+ counts:[{label:'Scrambled 50 nM',n:3},{label:'SCN1A 50 nM',n:3}],errorBars:'auto',spread:'sd',threshold:null,markers:[],cautions:[]}
 
 test('the legend text says what is shown, against what, how it was normalized and n',()=>{
  const text=figureLegend(base)

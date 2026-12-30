@@ -7,11 +7,11 @@ import {UNASSIGNED} from './sampleNumbering'
 export type SetupSample={key:string;run:string;name:string;metadata:SampleMetadata;records:RawRecord[]}
 export type SetupGroup={key:string;run:string;metadata:SampleMetadata;samples:SetupSample[]}
 export type ControlChoice={key:string;label:string;samples:string[]}
-export type AnalysisSetupDraft={analysisConfig:{targetAssay:string;referenceAssays:string[];baselineSample:string};baselineSamples:string[];comparisonControls?:Record<string,string[]>;excludedSamples:Record<string,string>;hitThreshold:number;statisticsMethod:string;assumptionsConfirmed:boolean;analyseAll?:boolean;context_revision?:number}
+export type AnalysisSetupDraft={analysisConfig:{targetAssay:string;referenceAssays:string[];baselineSample:string};baselineSamples:string[];comparisonControls?:Record<string,string[]>;excludedSamples:Record<string,string>;hitThreshold:number;analyseAll?:boolean;context_revision?:number}
 export function readSetupDraft(experiment:Experiment,run:string):AnalysisSetupDraft|null {
  try{
   const value=experiment.analysis_setup_drafts?.[run]
-  if(!value||value.context_revision!==experiment.context_revision||!value.analysisConfig||!Array.isArray(value.analysisConfig.referenceAssays)||!Array.isArray(value.baselineSamples)||typeof value.excludedSamples!=='object'||!value.excludedSamples||!Number.isFinite(value.hitThreshold)||!['descriptive','welch'].includes(value.statisticsMethod))return null
+  if(!value||value.context_revision!==experiment.context_revision||!value.analysisConfig||!Array.isArray(value.analysisConfig.referenceAssays)||!Array.isArray(value.baselineSamples)||typeof value.excludedSamples!=='object'||!value.excludedSamples||!Number.isFinite(value.hitThreshold))return null
   return value
  }catch{return null}
 }

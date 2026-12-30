@@ -71,15 +71,13 @@ def test_invalid_choices_are_not_saved(setup_workspace, change):
     assert not client.get(path).json()['analysis_setup_drafts']
 
 
-def test_inference_still_requires_saved_design_and_explicit_assumptions(setup_workspace):
+def test_a_setup_can_be_saved_before_the_replicates_are_confirmed(setup_workspace):
     client, path, _, request = setup_workspace
-    inference = {**request, 'statistics_method': 'welch'}
-    assert client.put(path + '/analysis-setup', json=inference).status_code == 422
-    response = client.patch(path + '/design', json={'time_origin': 'transfection', 'experimental_unit': 'independently transfected culture well', 'design_type': 'independent', 'confirmed': True})
+    assert client.put(path + '/analysis-setup', json=request).status_code == 200
+    response = client.patch(path + '/design', json={'design_type': 'independent', 'confirmed': True})
     assert response.status_code == 200, response.text
-    inference['context_revision'] = response.json()['context_revision']
-    assert client.put(path + '/analysis-setup', json=inference).status_code == 422
-    assert client.put(path + '/analysis-setup', json={**inference, 'assumptions_confirmed': True}).status_code == 200
+    # Welch's test was already the default, so the saved setup still fits.
+    assert response.json()['analysis_setup_drafts'][request['run_id']]['context_revision'] == response.json()['context_revision']
     assert client.get(path + '/analyses').json() == []
 
 

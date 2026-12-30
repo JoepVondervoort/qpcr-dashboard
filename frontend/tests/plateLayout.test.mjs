@@ -90,7 +90,7 @@ test('common reference genes are suggested whatever the primer-set suffix',()=>{
 })
 
 test('an unfinished plate layout leads the dashboard status',()=>{
- const base={staleCount:0,resultCount:0,qcFindings:2,designConfirmed:false,draftDirty:false,confounded:false,mixedRoles:[]}
+ const base={staleCount:0,resultCount:0,qcFindings:2,draftDirty:false,confounded:false,mixedRoles:[]}
  const blocked=dashboardStatus({...base,layout:{blocking:2,unnamedWells:0}})
  assert.equal(blocked.items[0].id,'layout');assert.equal(blocked.level,'action')
  const unnamed=dashboardStatus({...base,qcFindings:0,layout:{blocking:0,unnamedWells:28}})

@@ -13,7 +13,11 @@ import { apiErrorMessage } from './apiErrors'
 import type { AnalysisResult, AnalysisType, Experiment, LayoutChange, Project, RawRecord, Run, SampleMetadata, ExperimentDesign, QualityChange, ExclusionPreview } from './types'
 import {ExperimentTypeChoice,ExperimentTypeQuestion} from './ExperimentType'
 import {DesignPanel} from './DesignPanel'
-import {sampleAnnotation,analysisGroup} from './plotData'
+import {sampleAnnotation,analysisGroup,coherentAnalyses} from './plotData'
+import {calculatesAgain,confirmationMessage} from './confirmation'
+import {EMPTY_DESIGN,editedDesign,testOf,withAnswer,type Answer} from './replicateQuestion'
+import {serverProblem,type ServerDescription} from './backendCheck'
+import {readingSummary} from './replicateReading'
 import { Dashboard } from './Dashboard'
 import {ExperimentLibrary} from './ExperimentLibrary'
 import {SampleMappingPanel} from './SampleMappingPanel'
@@ -29,6 +33,7 @@ import {suggestReferences} from './referenceGenes'
 import {StatisticsView} from './StatisticsView'
 import {UploadPanel} from './UploadPanel'
 import {useWindowFileDrop} from './fileDrop'
+import {useUploadDialog} from './useUploadDialog'
 import {addFiles,fileKey,importReport,uploadRequests,type ImportFailure,type UploadMode,type UploadOutcome,type UploadRequest} from './uploads'
 import {AddPlatesPanel} from './AddPlatesPanel'
 import {experimentFiles,withoutExtension} from './plates'
@@ -104,8 +109,6 @@ function App() {
   // Excluded in the last calculation, while it is no longer certain which wells that means.
   const [exclusionsToCheck, setExclusionsToCheck] = useState<string[]>([])
   const [hitThreshold, setHitThreshold] = useState(1.5)
-  const [statisticsMethod, setStatisticsMethod] = useState('descriptive')
-  const [assumptionsConfirmed, setAssumptionsConfirmed] = useState(false)
   const [versions, setVersions] = useState<{id: string; created_at: string; result: AnalysisResult}[]>([])
   const [historicalEntry, setHistoricalEntry] = useState<VersionEntry | null>(null)
   const historicalResult = historicalEntry?.result ?? null
@@ -118,6 +121,7 @@ function App() {
   const [importing, setImporting] = useState(false)
   const shouldScrollToResults = useRef(false)
   const openExperiment = useRef('')
+  const rebuilding = useRef<{id:string;result:ReturnType<typeof recalculate>}|null>(null)
 
   const configureRun=useCallback((experiment:Experiment,runId:string,history:{id:string;created_at:string;result:AnalysisResult}[]=[],restore=false)=>{
     setAnalysisError('')
@@ -151,8 +155,6 @@ function App() {
     setSampleGroups(groups)
     setExcludedSamples(exclusions)
     setHitThreshold(saved?.hit_threshold ?? 1.5)
-    setStatisticsMethod(saved?.statistics?.method??'descriptive')
-    setAssumptionsConfirmed(saved?.statistics?.design_confirmed??false)
     setAnalysisConfig(
       saved
         ? {
@@ -165,26 +167,10 @@ function App() {
     setAnalyseAll(!saved||Boolean(saved.batch_id))
     const memoryDraft=setupDrafts.current[draftKey]
     const draft=(memoryDraft?.context_revision===experiment.context_revision?memoryDraft:null)??(!restore?readSetupDraft(experiment,runId):null)
-    if(draft){setExclusionsToCheck([]);setAnalysisConfig(draft.analysisConfig);setComparisonControls(draft.comparisonControls&&Object.keys(draft.comparisonControls).length?draft.comparisonControls:fillControls(rowsFor(draft.excludedSamples),groups,draft.baselineSamples,true));setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setStatisticsMethod(draft.statisticsMethod);setAssumptionsConfirmed(draft.assumptionsConfirmed);setAnalyseAll(draft.analyseAll??true);setSetupEdited(true)}
+    if(draft){setExclusionsToCheck([]);setAnalysisConfig(draft.analysisConfig);setComparisonControls(draft.comparisonControls&&Object.keys(draft.comparisonControls).length?draft.comparisonControls:fillControls(rowsFor(draft.excludedSamples),groups,draft.baselineSamples,true));setExcludedSamples(draft.excludedSamples);setHitThreshold(draft.hitThreshold);setAnalyseAll(draft.analyseAll??true);setSetupEdited(true)}
   },[])
 
-  useEffect(()=>{
-    if(!uploadOpen)return
-    const previous=document.activeElement as HTMLElement|null
-    const overflow=document.body.style.overflow
-    document.body.style.overflow='hidden'
-    document.querySelector<HTMLButtonElement>('.upload-close')?.focus()
-    function keys(event:KeyboardEvent){
-      if(event.key==='Escape'&&!importing){setUploadOpen(false);return}
-      if(event.key!=='Tab')return
-      const nodes=Array.from(document.querySelectorAll<HTMLElement>('.sidebar button:not(:disabled), .sidebar input:not(:disabled), .sidebar select:not(:disabled), .sidebar a[href]')).filter(node=>node.getClientRects().length>0)
-      const first=nodes[0],last=nodes[nodes.length-1]
-      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}
-      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
-    }
-    document.addEventListener('keydown',keys)
-    return()=>{document.body.style.overflow=overflow;document.removeEventListener('keydown',keys);previous?.focus()}
-  },[uploadOpen,importing])
+  useUploadDialog(uploadOpen,importing,setUploadOpen)
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null
   const activeExperimentId = selectedProject?.experiments.some((item) => item.id === selectedExperimentId)
@@ -260,10 +246,7 @@ function App() {
   }, [selectedProjectId, activeExperimentId, configureRun])
 
   async function checkBackend() {
-    await apiFetch<{ paths?: Record<string, unknown>; components?: { schemas?: { AnalysisRequest?: { properties?: Record<string, unknown> }; SampleAnnotation?: { properties?: Record<string, unknown> } } } }>('/openapi.json')
-      .then(schema => setBackendIssue(schema.components?.schemas?.AnalysisRequest?.properties?.comparison_controls && schema.components?.schemas?.SampleAnnotation?.properties?.concentration_nm && schema.paths?.['/api/projects/{project_id}/experiments/{experiment_id}/quality-review'] && schema.paths?.['/api/projects/{project_id}/experiments/{experiment_id}/analysis-setup']
-        ? ''
-        : 'The running qPCR backend is outdated. Restart the backend with the current code, then refresh this page.'))
+    await apiFetch<ServerDescription>('/openapi.json').then(schema => setBackendIssue(serverProblem(schema)))
       .catch(() => setBackendIssue('Cannot check the backend connection. Start the qPCR backend, then refresh this page.'))
   }
 
@@ -387,7 +370,7 @@ function App() {
   }
 
   /** The setup as it is on screen, to be kept while the experiment changes. */
-  const setupDraft=(changes:Partial<AnalysisSetupDraft>={}):AnalysisSetupDraft=>({analysisConfig,baselineSamples,comparisonControls,excludedSamples,hitThreshold,statisticsMethod,assumptionsConfirmed,analyseAll,context_revision:selectedExperiment?.context_revision,...changes})
+  const setupDraft=(changes:Partial<AnalysisSetupDraft>={}):AnalysisSetupDraft=>({analysisConfig,baselineSamples,comparisonControls,excludedSamples,hitThreshold,analyseAll,context_revision:selectedExperiment?.context_revision,...changes})
   /** After wells got other names: choices that were not calculated yet follow their wells; saved ones do so in configureRun. */
   function reconfigure(value:Experiment,run:string) {
     if(setupEdited&&run===selectedRunId){
@@ -401,8 +384,11 @@ function App() {
     configureRun(value,run,versions,!setupEdited)
   }
   const withoutExcluded=(groups:Record<string,string>)=>Object.fromEntries(Object.entries(groups).filter(([name])=>!Object.hasOwn(excludedSamples,name)))
+  /** Shows a saved experiment; false when the scientist has opened another one in the meantime. */
   function applyExperiment(value:Experiment) {
+    if(openExperiment.current!==value.id)return false
     setDetail(value);setSampleInstances(value.sample_instances??{});setSampleMetadata(value.sample_metadata??{})
+    return true
   }
   async function addPlates(files:File[],combineInto:string) {
     const experimentId=activeExperimentId
@@ -415,8 +401,7 @@ function App() {
     const value=await response.json() as Experiment
     void loadProjects()
     // The scientist may have opened another experiment while the plates were uploading.
-    if(openExperiment.current!==experimentId)return
-    applyExperiment(value)
+    if(!applyExperiment(value))return
     // Keep unsaved setup edits, as switching runs does.
     if(selectedRunId&&setupEdited)setupDrafts.current[JSON.stringify([experimentId,selectedRunId])]=setupDraft()
     configureRun(value,combineInto||selectedRunId||value.parsed_summary?.runs?.[0]?.id||'',versions)
@@ -461,13 +446,50 @@ function App() {
     try {
       for(const {suffix,init} of requests){
         const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/replicate-splits${suffix}`,init)
-        applyExperiment(value)
+        if(!applyExperiment(value))return
         if(renames)reconfigure(value,selectedRunId)
       }
+      if(!await loadVersions())return
       void loadProjects()
       setStatus(done)
     } catch(error) {
       setStatus(error instanceof Error?error.message:'Could not change the replicates.')
+    } finally {setNumberingBusy(false)}
+  }
+  /** Saved results as they may be shown now: their p-values come and go with what is confirmed. */
+  async function loadVersions():Promise<AnalysisResult[]|null> {
+    const history=await apiFetch<{id:string;created_at:string;result:AnalysisResult}[]>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analyses`)
+    if(openExperiment.current!==activeExperimentId)return null
+    setSelectedStatistics(null);setVersions(history)
+    return coherentAnalyses(history.map(version=>version.result))
+  }
+  const savedDesign=selectedExperiment?.experiment_design??EMPTY_DESIGN
+  /** Edits of the design are kept until the step is saved. */
+  const draftDesign=(design:ExperimentDesign|null)=>setDesignDraft(design&&editedDesign(design,savedDesign))
+  const answerReplicates=(answer:Answer)=>draftDesign(withAnswer(designDraft??savedDesign,savedDesign,answer))
+  /** One click: how the plate was read and, with an answer, what replicates share. Only another test needs a new calculation. */
+  async function confirmReplicates(runs:string[],answer?:Answer,recalculate=true) {
+    if(!selectedExperiment)return
+    const again=recalculate&&calculatesAgain(coherentAnalyses(versions.map(version=>version.result)),selectedExperiment.context_revision??0,answer)
+    let value=selectedExperiment
+    setNumberingBusy(true)
+    try {
+      const path=`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}`
+      for(const run of runs)if(replicateSplits.some(split=>split.run_id===run&&!split.confirmed)){
+        value=await apiFetch<Experiment>(`${path}/replicate-splits/confirm`,{method:'POST',body:JSON.stringify({run_id:run})})
+        if(!applyExperiment(value))return
+      }
+      if(answer)value=await saveDesign({...(designDraft??savedDesign),design_type:answer,confirmed:true})
+      if(again){
+        const {errors}=await rebuildAnalyses()
+        if(openExperiment.current===value.id)setStatus(errors.length?`Replicates confirmed. Not everything could be calculated again: ${errors[0].reason}`:`Replicates confirmed and calculated again: ${testOf(answer!)}.`)
+        return
+      }
+      const shown=await loadVersions()
+      void loadProjects()
+      if(shown)setStatus(confirmationMessage(shown,value.context_revision??0,answer))
+    } catch(error) {
+      setStatus(error instanceof Error?error.message:'Could not confirm the replicates.')
     } finally {setNumberingBusy(false)}
   }
   const splitReplicates=(changes:SplitChange[])=>void changeSplits(changes.map(change=>({suffix:'',init:{method:'POST',body:JSON.stringify(change)}})),`Replicates changed.${versions.length?' Recalculate to apply them.':''}`)
@@ -498,7 +520,8 @@ function App() {
   }
   async function saveDesign(design:ExperimentDesign) {
     const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/design`,{method:'PATCH',body:JSON.stringify(design)})
-    applyExperiment(value);void loadProjects();setDesignDraft(null)
+    void loadProjects()
+    if(applyExperiment(value))setDesignDraft(null)
     return value
   }
   async function saveQuality(change:QualityChange) {
@@ -507,12 +530,20 @@ function App() {
   async function previewQuality(run_id:string,target_assay:string,measurement_exclusions:Record<string,string>) {
     return apiFetch<ExclusionPreview>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/preview-well-exclusions`,{method:'POST',body:JSON.stringify({run_id,target_assay,measurement_exclusions})})
   }
-  async function rebuildAnalyses() {
+  /** One recalculation at a time: a second request waits for the one that is running. */
+  function rebuildAnalyses() {
+    const id=activeExperimentId
+    if(rebuilding.current?.id!==id)rebuilding.current={id,result:recalculate().finally(()=>{if(rebuilding.current?.id===id)rebuilding.current=null})}
+    return rebuilding.current.result
+  }
+  async function recalculate() {
     const path=`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}`
     const result=await apiFetch<{errors:{run_id?:string;target_assay?:string;reason:string}[];runs_rebuilt:number}>(`${path}/rebuild`,{method:'POST'})
     const value=await apiFetch<Experiment>(path)
     const history=await apiFetch<{id:string;created_at:string;result:AnalysisResult}[]>(`${path}/analyses`)
-    applyExperiment(value);setHistoricalEntry(null);setVersions(history);setSelectedStatistics(null);void loadProjects()
+    void loadProjects()
+    if(!applyExperiment(value))return result
+    setHistoricalEntry(null);setVersions(history);setSelectedStatistics(null)
     if(!draftDirty){const saved=history.find(v=>v.result.run_id===selectedRunId)?.result;if(saved)setSampleGroups(saved.sample_groups??{})}
     setStatus(`Recalculated ${result.runs_rebuilt} run(s).`)
     return result
@@ -538,8 +569,7 @@ function App() {
         reference_assays: analysisConfig.referenceAssays, baseline_samples: baselineSamples, comparison_controls: activeControls,
         sample_groups: sampleGroups, excluded_samples: Object.keys(excludedSamples),
         technical_control_samples: technicalSamples, exclusion_reasons: excludedSamples,
-        hit_threshold: hitThreshold, statistics_method: statisticsMethod,
-        assumptions_confirmed: assumptionsConfirmed, run_id: selectedRun.id, sample_metadata: sampleMetadata, instance_metadata:sampleInstances, excluded_measurements:selectedExperiment?.measurement_exclusions, experiment_design:selectedExperiment?.experiment_design,
+        hit_threshold: hitThreshold, run_id: selectedRun.id, sample_metadata: sampleMetadata, instance_metadata:sampleInstances, excluded_measurements:selectedExperiment?.measurement_exclusions, experiment_design:selectedExperiment?.experiment_design,
       }
       let result: AnalysisResult
       let completed = 1
@@ -592,11 +622,12 @@ function App() {
   async function continueComparisons() {
     if(comparisonIssues.length)throw new Error(comparisonIssues.join(' '))
     const revision=designDraft?(await saveDesign(designDraft)).context_revision:selectedExperiment?.context_revision
+    // A changed answer takes the p-values away, or gives them another reason to wait.
+    if(designDraft)await loadVersions()
     const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analysis-setup`,{method:'PUT',body:JSON.stringify({
       target_assay:analysisConfig.targetAssay,reference_assays:analysisConfig.referenceAssays,baseline_samples:baselineSamples,comparison_controls:activeControls,
       run_id:selectedRunId,sample_groups:sampleGroups,excluded_samples:Object.keys(excludedSamples),exclusion_reasons:excludedSamples,
-      technical_control_samples:technicalSamples,hit_threshold:hitThreshold,statistics_method:statisticsMethod,
-      assumptions_confirmed:assumptionsConfirmed,analyse_all:analyseAll,context_revision:revision,
+      technical_control_samples:technicalSamples,hit_threshold:hitThreshold,analyse_all:analyseAll,context_revision:revision,
     })})
     applyExperiment(value)
     const draft=value.analysis_setup_drafts?.[selectedRunId]
@@ -620,19 +651,10 @@ function App() {
   if (analyseAll && assayOptions.every(a => analysisConfig.referenceAssays.includes(a))) setupIssues.push('Leave at least one gene outside the references.')
   if (!analysisConfig.referenceAssays.length) setupIssues.push('Choose at least one reference gene.')
   setupIssues.push(...controlIssues(activeControls,conditions))
-  if (statisticsMethod !== 'descriptive' && replicateSplits.some(split => split.run_id === selectedRunId && !split.confirmed)) setupIssues.push('Confirm the replicates before testing: the number of cultures sets n, and so the p-value.')
   if (!analyseAll && analysisConfig.referenceAssays.includes(analysisConfig.targetAssay)) setupIssues.push('Target and reference genes must be different.')
   if (!Number.isFinite(hitThreshold) || hitThreshold <= 0) setupIssues.push('Enter a positive fold-change threshold.')
-  const designIssues=(design:ExperimentDesign|undefined)=>{
-    const issues:string[]=[]
-    if((design?.confirmed||statisticsMethod==='welch')&&(!design?.time_origin.trim()||!design?.experimental_unit.trim()||design?.design_type==='unknown'))issues.push('Complete the time origin, experimental unit and study design under Advanced settings.')
-    if(statisticsMethod==='welch'&&(!design?.confirmed||design.design_type!=='independent'))issues.push('Confirm an independent-group design under Advanced settings before requesting Welch tests.')
-    if(statisticsMethod==='welch'&&!assumptionsConfirmed)issues.push('Confirm the independent-group test assumptions or use descriptive results.')
-    return issues
-  }
-  const comparisonIssues=[...setupIssues,...designIssues(designDraft??selectedExperiment?.experiment_design)]
-  setupIssues.push(...designIssues(selectedExperiment?.experiment_design))
-  if(designDraft)setupIssues.push('Save the experimental design first: go back to Choose comparisons and choose Save and go to step 3.')
+  const comparisonIssues=[...setupIssues]
+  if(designDraft)setupIssues.push('Your changes in Choose comparisons are not saved yet: go back one step and choose Save and go to step 3.')
 
   const lastResult=(run:string)=>versions.find(v=>v.result.run_id===run)?.result
   const savedSetup=lastResult(selectedRunId)
@@ -644,7 +666,7 @@ function App() {
   }
   const sorted=(values:string[])=>JSON.stringify([...values].sort())
   const groups=(value:Record<string,string>)=>JSON.stringify(Object.entries(value).filter(([name,label])=>label.trim()&&!technicalSamples.includes(name)&&!Object.hasOwn(excludedSamples,name)).sort(([a],[b])=>a.localeCompare(b)))
-  const draftDirty=Boolean(designDraft||mappingDirty||layoutDirty||setupEdited||(savedSetup&&savedSetup.context_revision===selectedExperiment?.context_revision&&(sorted(analysisConfig.referenceAssays)!==sorted(savedSetup.reference_assays)||(savedSetup.comparison_controls&&Object.keys(savedSetup.comparison_controls).length?!sameControls(activeControls,savedSetup.comparison_controls):sorted(baselineSamples)!==sorted(savedSetup.baseline_samples??[]))||sorted(technicalSamples)!==sorted(savedSetup.technical_control_samples??[])||sorted(Object.keys(excludedSamples))!==sorted(savedSetup.excluded_samples??[])||hitThreshold!==(savedSetup.hit_threshold??1.5)||statisticsMethod!==(savedSetup.statistics?.method??'descriptive')||groups(sampleGroups)!==groups(savedSetup.sample_groups??{}))))
+  const draftDirty=Boolean(designDraft||mappingDirty||layoutDirty||setupEdited||(savedSetup&&savedSetup.context_revision===selectedExperiment?.context_revision&&(sorted(analysisConfig.referenceAssays)!==sorted(savedSetup.reference_assays)||(savedSetup.comparison_controls&&Object.keys(savedSetup.comparison_controls).length?!sameControls(activeControls,savedSetup.comparison_controls):sorted(baselineSamples)!==sorted(savedSetup.baseline_samples??[]))||sorted(technicalSamples)!==sorted(savedSetup.technical_control_samples??[])||sorted(Object.keys(excludedSamples))!==sorted(savedSetup.excluded_samples??[])||hitThreshold!==(savedSetup.hit_threshold??1.5)||groups(sampleGroups)!==groups(savedSetup.sample_groups??{}))))
   const analysisResult = historicalResult ?? (
     selectedExperiment && selectedRun && Array.isArray(selectedExperiment.analysis_result?.samples) && selectedExperiment.analysis_result?.run_id === selectedRun.id
       ? selectedExperiment.analysis_result
@@ -659,7 +681,7 @@ function App() {
   const plateChecks: PlateChecks = {
     splits: replicateSplits, suggestions: splitSuggestions, layouts: selectedExperiment?.auto_layouts ?? [], records: selectedExperiment?.raw_records ?? [],
     busy: numberingBusy || mappingDirty, runName, onSplit: splitReplicates,
-    onConfirm: run => void changeSplits([{suffix:'/confirm',init:{method:'POST',body:JSON.stringify({run_id:run})}}],'Replicates confirmed. Significance tests can use them.',false),
+    onConfirm: (runs, answer) => void confirmReplicates(runs,answer),
     onUndo: run => void changeSplits([{suffix:`?run_id=${encodeURIComponent(run)}`,init:{method:'DELETE'}}],'Split undone: each condition is one name on all its wells again.'),
     onLayout: () => setActiveTab('layout'), onUndoNumbering: () => void changeNumbering(true), onAnswer: answerLate,
   }
@@ -759,11 +781,11 @@ function App() {
             conditions={conditions} controls={activeControls} onControls={controls=>editSetup(()=>setComparisonControls(controls))}
             technicalSamples={technicalSamples} sampleGroups={sampleGroups} excludedSamples={excludedSamples}
             exclusionsToCheck={exclusionsToCheck} onExclusion={(sample,reason)=>editSetup(()=>{setExclusionsToCheck([]);setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest})})}
-            hitThreshold={hitThreshold} onThreshold={value=>editSetup(()=>setHitThreshold(value))} statisticsMethod={statisticsMethod} onMethod={method=>editSetup(()=>{setStatisticsMethod(method);setAssumptionsConfirmed(false)})}
-            assumptionsConfirmed={assumptionsConfirmed} onAssumptions={value=>editSetup(()=>setAssumptionsConfirmed(value))}
-            issues={setupIssues} continueIssues={comparisonIssues} analysisError={analysisError} busy={busy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}
+            hitThreshold={hitThreshold} onThreshold={value=>editSetup(()=>setHitThreshold(value))}
+            openReading={readingSummary(replicateSplits.filter(split=>split.run_id===selectedRunId&&!split.confirmed))} onAnswer={answerReplicates} onConfirmReplicates={answer=>void confirmReplicates([selectedRunId],answer,false)}
+            issues={setupIssues} continueIssues={comparisonIssues} analysisError={analysisError} busy={busy} confirming={numberingBusy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}
             onRestore={async()=>{const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analysis-setup?run_id=${encodeURIComponent(selectedRunId)}`,{method:'DELETE'});applyExperiment(value);setDesignDraft(null);configureRun(value,selectedRunId,versions,true)}} onBack={()=>openSetupStep(activeTab==='review'?'setup':'samples')} onContinue={continueComparisons}
-            design={designDraft??selectedExperiment.experiment_design} designEditor={<DesignPanel embedded value={selectedExperiment.experiment_design} onSave={async design=>{await saveDesign(design)}} draft={designDraft} onDraftChange={setDesignDraft}/>}/>}
+            design={designDraft??selectedExperiment.experiment_design} designEditor={<DesignPanel value={selectedExperiment.experiment_design} draft={designDraft} onDraftChange={draftDesign}/>}/>}
           {activeTab==='review'&&stability&&<section className="setup-review setup-step"><div className="setup-section-heading"><div><h3>Review your reference-gene experiment</h3><p>Compare the raw Ct and stability of the candidate reference genes across your sample groups. No fold-change normalization is used.</p></div></div><p>{sampleOptions.filter(sample=>!technicalSamples.includes(sample)).length} samples · {assayOptions.length} candidate genes in the selected run.</p><p>QC / no-template controls remain available for quality review.</p><footer className="setup-footer"><button className="text-button" onClick={()=>openSetupStep('samples')}>Back</button><button onClick={()=>setActiveTab('dashboard')}>Show stability results</button></footer></section>}
         </section>}
         </div>

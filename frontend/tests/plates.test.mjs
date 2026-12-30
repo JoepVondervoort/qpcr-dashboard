@@ -38,7 +38,7 @@ test('controls on different plates of one run are separate findings',()=>{
 })
 
 test('unconfirmed sample names ask for a check without outranking QC',()=>{
- const base={staleCount:0,resultCount:0,qcFindings:0,designConfirmed:true,draftDirty:false,confounded:false,mixedRoles:[]}
+ const base={staleCount:0,resultCount:0,qcFindings:0,draftDirty:false,confounded:false,mixedRoles:[]}
  const status=dashboardStatus({...base,nameChecks:3})
  assert.equal(status.items[0].id,'names')
  assert.match(status.items[0].text,/3 sample names/)

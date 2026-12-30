@@ -37,8 +37,9 @@ anywhere.
   plots their raw Ct per condition, without fold changes.
 - Flags signal in no-template controls and wide spread between the qPCR wells of a culture,
   and records every exclusion and review note in an audit trail.
-- Summarizes the cultures of each condition. For a confirmed independent-group design it runs
-  Welch tests with Holm correction.
+- Tests every condition against its control: Welch's t-test, or a paired t-test when replicates
+  share a day, passage or donor, with Holm correction. P-values appear once you confirm the
+  replicates, as exact values or stars; when there is none, the figure says why.
 - Exports every gene to one Excel file: a summary per condition, one row per culture with live
   formulas from Ct to fold change, and the settings used.
 - Exports figures as vector SVG, 600 dpi PNG and PDF, together with the plotted data
@@ -114,7 +115,8 @@ copy the folder. The workbench only accepts connections from your own computer.
    stability experiment skips this step: its results appear on the Overview as
    soon as the samples are named.
 5. **Answer what needs a check.** One line above the results lists what the workbench
-   assumed or found: how replicates were read, control signals, and cultures whose qPCR
+   assumed or found: how replicates were read and what they share (the p-values wait for
+   this), control signals, and cultures whose qPCR
    wells differ by more than 1 cycle (adjustable). Exclude wells with a reason, or mark a
    finding as reviewed with a note.
 6. **Inspect and export.** The **Overview** starts with the chart of one gene and its
@@ -147,9 +149,10 @@ reported correctly. The [user guide](docs/user-guide.md) gives the full details.
   from normalization and statistics. They remain visible in the raw data.
 - Expression figures use a log₂ fold-change axis by default and show the geometric
   mean ×/÷ geometric SD. A linear axis is available.
-- Statistics are descriptive by default. Welch tests require an explicitly confirmed
-  independent-group design and confirmed assumptions. Paired, repeated-measure,
-  blocked and factorial designs are currently reported descriptively only.
+- P-values come from a two-sided test on the ΔCt of the cultures, Holm-corrected for all
+  comparisons calculated together. They are shown after you confirm what one replicate is
+  and what replicates share across conditions; that answer chooses Welch's test, the paired
+  test or no test. Other designs (repeated measures, blocks, factorial) get fold changes only.
 - The screening threshold (default 1.5×) marks large effects. Crossing it is not
   evidence of statistical significance.
 - Saved analyses keep the settings and inputs they were calculated with. Changing

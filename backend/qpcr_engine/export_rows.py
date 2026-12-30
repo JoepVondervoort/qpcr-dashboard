@@ -15,7 +15,8 @@ from typing import Any, NamedTuple
 from .concentrations import requires_concentration_review
 from .contexts import requires_context_review
 from .review import measurement_id
-from .statistics import DESCRIPTIVE_REASON
+from .significance import TESTS
+from .statistics import NO_TEST_REASONS
 
 Record = dict[str, Any]
 Result = dict[str, Any]
@@ -256,10 +257,14 @@ def _control_note(result: Result, controls: list[str]) -> list[str]:
 def _test(result: Result, comparison: Record | None) -> str:
     if comparison is None:
         return ""
+    method = (result.get("statistics") or {}).get("method")
     if comparison.get("status") == "tested":
-        return "Welch’s t-test on ΔCt, two-sided"
-    chosen = (result.get("statistics") or {}).get("method") == "welch" or comparison.get("reason") != DESCRIPTIVE_REASON
-    return f"Not tested: {comparison['reason'] if chosen and comparison.get('reason') else 'no significance test was chosen.'}"
+        pairs = comparison.get("pairs")
+        return f"{TESTS[method]}{f', {len(pairs)} pairs' if pairs else ''}"
+    if comparison.get("status") == "waiting":
+        return f"No p-value yet: {comparison['reason']}"
+    reason = comparison.get("reason")
+    return f"Not tested: {'no significance test was chosen.' if not reason or reason in NO_TEST_REASONS else reason}"
 
 
 def _other_in_app(members: list[tuple[CultureRow, Steps]]) -> list[str]:

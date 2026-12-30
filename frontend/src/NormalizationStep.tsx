@@ -75,6 +75,6 @@ export function NormalizationStep(p:NormalizationProps) {
    </details>
   </>}
   {(issues.length>0||error||p.analysisError)&&<div className="setup-summary needs-input" role="alert">{(error||p.analysisError)&&<p>{error||p.analysisError}</p>}{issues.length>0&&<><h4>{review?'Before you calculate':'Before you continue'}</h4><ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul></>}</div>}
-  <footer className="setup-footer"><button className="text-button" disabled={saving||p.busy} onClick={p.onBack}>Back</button><div><span>{review?controlSummary:'Your choices are saved when you continue.'}</span>{review?<button className="run-button" disabled={p.busy||issues.length>0} onClick={p.onCalculate}>{p.busy?'Calculating…':'Calculate expression'}</button>:<button disabled={saving||issues.length>0} onClick={()=>void next()}>{saving?'Saving…':'Save and continue'}</button>}</div></footer>
+  <footer className="setup-footer"><button className="text-button" disabled={saving||p.busy} onClick={p.onBack}>Back</button><div><span>{review?controlSummary:'Step 3 shows a summary. Nothing is calculated before you say so.'}</span>{review?<button className="run-button" disabled={p.busy||issues.length>0} onClick={p.onCalculate}>{p.busy?'Calculating…':'Calculate expression'}</button>:<button disabled={saving||issues.length>0} onClick={()=>void next()}>{saving?'Saving…':'Save and go to step 3'}</button>}</div></footer>
  </section>
 }

@@ -161,12 +161,12 @@ def check(page, base: str, plate: Path, scratch: Path, shots: Path | None) -> No
 
     # No dose is needed for CMV, and every p21 dose already has its own scrmbl.
     page.get_by_role('button', name='Set up analysis', exact=True).click()
-    page.get_by_role('button', name='Save and continue', exact=True).click()
+    page.get_by_role('button', name='Save and go to step 2', exact=True).click()
     expect(page.get_by_role('heading', name='Choose what to compare', exact=True)).to_be_visible()
     for condition, control in CONTROL_OF.items():
         assert control in page.get_by_label(f'Compare {condition} with', exact=True).locator('option:checked').inner_text()
     shot('comparisons')
-    page.get_by_role('button', name='Save and continue', exact=True).click()
+    page.get_by_role('button', name='Save and go to step 3', exact=True).click()
     expect(page.get_by_role('heading', name='Review your analysis', exact=True)).to_be_visible()
     shot('review')
     page.get_by_role('button', name='Calculate expression', exact=True).click()
@@ -208,6 +208,9 @@ def check(page, base: str, plate: Path, scratch: Path, shots: Path | None) -> No
         page.get_by_role('button', name=view, exact=True).click()
         page.wait_for_timeout(200)
         assert page.evaluate('document.documentElement.scrollWidth') <= 391, f'{view} is wider than a phone.'
+    page.get_by_role('button', name='Set up analysis', exact=True).click()
+    expect(page.locator('.check-samples-table tbody tr')).to_have_count(24)
+    assert page.evaluate('document.documentElement.scrollWidth') <= 391, 'Check samples is wider than a phone.'
 
 
 def main() -> None:

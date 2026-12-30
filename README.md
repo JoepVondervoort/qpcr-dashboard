@@ -105,11 +105,12 @@ copy the folder. The workbench only accepts connections from your own computer.
    **Give the samples their names** opens **Plate layout**, where the real names are
    pasted over the numbers.
 3. **Describe the samples.** Open **Set up analysis** and check the suggested
-   grouped treatments and concentrations under **Check samples**. Expand individual
-   samples for optional fields, then choose **Save and continue**.
+   treatments, concentrations and cultures under **Check samples**. Each culture is shown
+   with its qPCR wells, in a table and on the plate. Expand individual samples for optional
+   fields, then choose **Save and go to step 2**.
 4. **Choose comparisons.** Confirm the reference genes and comparison controls.
    The table shows what each condition is compared with: 50 nM treatments use 50 nM
-   controls unless you choose otherwise. Choose **Save and continue**, review the summary, then **Calculate expression**. A reference-gene
+   controls unless you choose otherwise. Choose **Save and go to step 3**, review the summary, then **Calculate expression**. A reference-gene
    stability experiment skips this step: its results appear on the Overview as
    soon as the samples are named.
 5. **Answer what needs a check.** One line above the results lists what the workbench

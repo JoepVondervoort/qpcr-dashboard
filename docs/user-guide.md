@@ -123,7 +123,8 @@ provenance and the rename is recorded.
 
 **Set up analysis**, at the top right of an experiment, opens three steps:
 **Check samples**, **Choose comparisons** and **Review & calculate**.
-Use **Save and continue** to move forward. The optional plate editor is under
+Each step opens when you save the one before it, with the button at the bottom: **Save and go
+to step 2**, then **Save and go to step 3**. The optional plate editor is under
 **Experiment settings & plate assignments** in the sample check; a direct link appears
 when sample assignments need attention. Results tabs are hidden
 while setting up and are available through **Back to results**.
@@ -270,7 +271,7 @@ as `LAD046_LNP4_50_1`, `LAD046_LNP4_50_2`, `Apt 44 1-2` or `IMR90 2`. Such a num
 can also be a dose or a sample number, so it is never applied without your answer.
 **Check samples** lists every group of names in one run that differ only in a
 short run of consecutive final numbers (`_1, _2` or `_3, _4`, at most six). Tick the
-groups whose names are replicates of one condition, then choose **Save and continue**: a ticked
+groups whose names are replicates of one condition, then choose **Save and go to step 2**: a ticked
 `LAD046_LNP4_50` group becomes that condition with replicates 1 and 2, and unticked
 names stay their own conditions. Any other guess in a name, such as a time point
 read from `d7`, is shown next to its group. The answers are saved and not asked
@@ -278,17 +279,35 @@ again. The selected interpretations and your other sample edits are saved togeth
 doses such as `_50, _100`, time points such as `day 2`, `Week 2` or `30 min 1`,
 plates, runs or dates, a name without a sibling, or names that already end in `.N`.
 
-The main sample check groups cultures by treatment, concentration and
-time point. The shared sample-name context appears once above the table; expand
-**Samples** to see the original names. Editing a treatment or concentration applies
-to every member of that row. A missing usable Ct is shown in **Check** and never
-filled in automatically. Sample counts describe identities in the file; they do
-not prove biological independence or guarantee complete measurements.
+**Check samples** shows what was read from the file, for each run separately. One sentence
+sums up the design, for example "6 conditions, each with 2 cultures. Each culture was measured
+in 4 qPCR wells per gene." Compare it with your own plan: only you know whether these are
+separate cultures. The part that all sample names share is shown once and left out below.
+
+- **The table** has one row per culture under its condition. Each dot is one qPCR well, placed
+  as on the plate: a filled dot gave a Ct, an open dot gave none, a crossed-out dot is excluded.
+  Beside the dots are the mean Ct and how many wells it rests on, such as **2 of 4**. Editing
+  a treatment or concentration applies to every culture of that condition. When you gave one
+  culture its own dose under **Individual samples & optional fields**, the field says **mixed**
+  and each culture shows its own dose.
+- **The qPCR plate** beside the table shows the same wells, with lines between cultures and
+  conditions and the genes named beside their rows. Click a culture to see its wells, or a
+  well to see its culture.
+- **Genes to look at** are summed up above the table. A reference gene with a Ct in fewer than
+  half of its wells gets one message with what to do about it. Weak target genes share one message: they
+  may simply not be expressed. A gene that is missing in single cultures names those cultures,
+  and a gene that worked in only some cultures names the ones where it did.
+- With more than five genes, the reference genes come first, then genes with a missing Ct.
+  **Show all … genes** shows the rest.
+- A run without a single named sample is listed too, with a link to **Plate layout**.
+
+A missing Ct is never filled in. The number of cultures is read from the sample names; it does
+not prove that they are biologically independent.
 
 Expand **Individual samples & optional fields** for individual corrections, sample
 roles, cell lines, time points, replicate labels and biological-unit IDs. Search
 and filter by run, select samples, then use the bulk tools that appear. Edits and
-name-interpretation answers remain a draft until **Save and continue** succeeds.
+name-interpretation answers remain a draft until **Save and go to step 2** succeeds.
 A failed save keeps the edits available to retry. **Discard edits** restores the
 saved assignments.
 
@@ -312,7 +331,7 @@ compared with unless you change its role.
 
 **Design.** Under **Advanced settings** in **Choose comparisons**, record the time
 origin, time unit, experimental unit and study design explicitly. These choices
-are saved with **Save and continue**. The
+are saved with **Save and go to step 3**. The
 time-axis title can be edited, for example to "Days after transfection" or another
 time origin.
 
@@ -331,7 +350,8 @@ comparison control**. Missing reference values in a control block continuation
 and calculation; the preview identifies the affected control names and genes.
 It lists missing measurements in treatments separately: those treatments remain
 incomplete without preventing other complete treatments from being calculated.
-The app never silently drops a reference gene or a failed comparison control.
+The app never silently drops a reference gene or a failed comparison control. A reference gene
+that failed is still suggested by its name: **Check samples** warns about it, and you untick it here.
 
 **What each condition is compared with.** The table has one row per condition. Its
 **Compare with** choice is the control that defines 1× for that condition. The workbench
@@ -353,7 +373,7 @@ them. Bare numbers without units are not guessed as concentrations. A concentrat
 optional. You may compare a condition with a control at another concentration; the table, the
 result and its exports then say so.
 
-**Save and continue** saves the comparison choices in the experiment without
+**Save and go to step 3** saves the comparison choices in the experiment without
 calculating results. They are restored when the experiment is reopened, as long
 as its sample mapping, QC and design revision has not changed. The final
 **Review & calculate** screen shows the genes, references, statistics method and
@@ -523,28 +543,25 @@ An experiment has five tabs: **Plate & samples**, **Overview**, **All genes**,
 
 **Plate & samples** shows what the workbench read from the file, so you can check that
 it reads the plate as you meant it before relying on any result. A line at the top
-counts wells, genes, samples, conditions, control wells and wells without a sample
+counts wells, genes, cultures, conditions, control wells and wells without a sample
 name. Three views show the same wells:
 
 - **Plate**: every well with its Ct, coloured by condition, sample, gene or Ct. Select a
   well to see its sample, condition, replicate, cell line and name in the export; the
-  sample's other wells are outlined on the plate and listed with their Ct. Wells in an
-  open QC finding are ringed.
+  sample's other wells are outlined on the plate and listed with their Ct. A well without a
+  Ct is open. Lines separate conditions, cultures and genes. Wells in an open QC finding are
+  ringed.
 - **Table**: one row per well and gene, with Ct, sample, condition, time, replicate,
   cell line and notes (control, excluded, no sample name). Filter it by well, sample,
   gene, condition or cell line, and download it as CSV.
-- **Cell culture**: the cultures drawn in culture vessels, with conditions sharing
-  a plate and distinguished by color and label. Six samples across three conditions
-  fit on one 6-well plate. These are illustrative culture vessels, separate from the
-  qPCR instrument plates.
-  Choose a 6-, 12-, 24-, 48- or 96-well plate, or a 35, 60 or 100 mm Petri dish.
-  The initial default is a 12-well plate; **Use as my default** saves your choice in
-  this browser for future visits and other experiments. Extra samples continue onto
-  additional plates or dishes. Select a sample to see its replicate, cell line,
-  confluency, time point and measured qPCR wells, with Ct and mean. Excluded and
-  undetermined measurements are struck through. Culture positions show samples in
-  display order and do not reconstruct the original culture layout; the cell drawings
-  are decorative. Controls and wells without a sample name are listed below.
+- **Cell culture**: from culture to qPCR wells. Every condition stands next to the control it
+  is compared with, grouped by dose where they share one. Each circle is one culture, with its
+  qPCR wells and mean Ct per gene beside it. Click a circle for its full name, cell line, time
+  point and the Ct of every well. The controls are the ones chosen in **Choose comparisons**;
+  before that they are suggested from the names. A culture you left out is marked as excluded from
+  the calculation. The view does not draw a culture plate, because
+  the file does not say where a culture was grown. Control wells such as water and wells without
+  a sample name are listed below.
 
 **Change samples** opens **Plate layout**; **Change conditions** opens **Check samples**. Import notes are collected at the bottom, with repeated notes counted once.
 

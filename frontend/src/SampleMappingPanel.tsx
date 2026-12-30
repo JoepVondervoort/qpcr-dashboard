@@ -3,10 +3,12 @@ import type {Experiment,SampleMetadata} from './types'
 import {sampleFactors} from './plotData'
 import {withoutPrefix} from './sampleNames'
 import {NameChecks,type ReplicateGroup} from './NameChecks'
-import {missingMeasurements,sampleGroups,setupContext,setupPrefix,setupSamples,treatmentLabel,type SetupSample} from './setupSamples'
+import {CheckSamples} from './CheckSamples'
+import type {RunSetup} from './runSetup'
+import {sampleGroups,setupPrefix,setupSamples,treatmentLabel,type SetupSample} from './setupSamples'
 
-type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;children?:ReactNode}
-export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onContinue,onLayout,layoutIssue,children}:Props) {
+type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;setupFor:(run:string)=>RunSetup;nextStep:string;children?:ReactNode}
+export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onContinue,onLayout,layoutIssue,setupFor,nextStep,children}:Props) {
  const [draft,setDraft]=useState<Record<string,Partial<SampleMetadata>>>({}),[labels,setLabels]=useState<Record<string,string>>({})
  const [status,setStatus]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [query,setQuery]=useState(''),[runFilter,setRunFilter]=useState('all'),[selected,setSelected]=useState<string[]>([])
@@ -33,7 +35,7 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
   const numeric=bulkField==='timepoint'||bulkField==='concentration_nm'
   edit(selected,numeric?{[bulkField]:bulkValue===''?null:Number(bulkValue)}:{[bulkField]:bulkValue})
   if(bulkField==='condition'||bulkField==='series')setLabels({})
-  setStatus(`Updated ${selected.length} selected sample(s). Save and continue to apply.`)
+  setStatus(`Updated ${selected.length} selected sample(s). Save to apply.`)
  }
  const replicateGroups=[...rows.filter(row=>questions[row.key]).reduce((found,row)=>{
   const {annotation,note}=questions[row.key],group=found.get(annotation.condition)
@@ -51,25 +53,15 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
  }
  function discard(){setDraft({});setLabels({});setReplicateChoices([]);setReplicateTouched(false);setSelected([]);onDirty?.(false);setError('');setStatus('Unsaved edits discarded.')}
  const otherChecks=Object.fromEntries(Object.entries(checks).filter(([key])=>!questions[key]))
- const timeShown=biological.some(row=>metadata(row).timepoint!=null)
  return <section className="sample-setup">
-  <div className="setup-section-heading"><div><h3>Check your samples</h3><p>Review the treatments and doses read from the file. Expand a group to inspect its original sample names.</p></div><span className="detected-label">Detected from sample names</span></div>
-  {prefix&&<p className="sample-context"><span>Shared sample context</span><strong title={prefix}>{prefix.replace(/[_-]+$/,'').replace(/_/g,' · ')}</strong></p>}
+  <div className="setup-section-heading"><div><h3>Check your samples</h3><p>Conditions, doses and cultures are read from the sample names. Correct a treatment or dose here: it applies to every culture of that condition.</p></div></div>
   {layoutIssue&&<div className="setup-notice needs-input"><p>{layoutIssue}</p><button className="quiet-button" disabled={dirty} title={dirty?'Discard sample edits before changing plate assignments.':undefined} onClick={onLayout}>Fix plate assignments</button></div>}
   <NameChecks checks={otherChecks} busy={busy} onConfirm={()=>{}} replicates={replicateGroups} selected={replicateChoices} deferred onReplicates={values=>{setReplicateChoices(values);setReplicateTouched(true);onDirty?.(true)}}/>
   {(experiment.parsed_summary?.runs?.length??0)>1&&<label className="setup-run-select">Run<select aria-label="Sample mapping run" value={runFilter} onChange={event=>setRunFilter(event.target.value)}><option value="all">All runs</option>{experiment.parsed_summary?.runs?.map(run=><option key={run.id} value={run.id}>{run.name}</option>)}</select></label>}
-  <div className="grouped-samples-wrap"><table className="grouped-samples-table"><thead><tr><th>Treatment</th><th>Concentration (nM)</th>{timeShown&&<th>Time</th>}<th>Samples</th><th>Check</th></tr></thead><tbody>{groups.map(group=>{
-   const first=group.samples[0],m=metadata(first),keys=group.samples.map(row=>row.key)
-   const missing=missingMeasurements(group.samples,undefined,experiment.measurement_exclusions)
-   return <tr key={group.key}>
-    <td><input aria-label={`Treatment for group ${group.key}`} value={labels[group.key]??treatmentLabel(m,prefix)} onChange={event=>{const value=event.target.value;setLabels(current=>({...current,[group.key]:value}));edit(keys,{condition:prefix+value,series:prefix+value})}}/>{group.samples.some(row=>checks[row.key])&&<small className="name-check-badge" title={[...new Set(group.samples.map(row=>checks[row.key]).filter(Boolean))].join('; ')}>check</small>}{setupContext(m)&&<small>{setupContext(m)}</small>}{(experiment.parsed_summary?.runs?.length??0)>1&&<small>{runName(group.run)}</small>}</td>
-    <td><input aria-label={`Concentration (nM) for group ${group.key}`} type="number" min="0" step="any" value={m.concentration_nm??''} placeholder="Not recorded" onChange={event=>edit(keys,{concentration_nm:event.target.value===''?null:Number(event.target.value)})}/></td>
-    {timeShown&&<td><span>{m.timepoint==null?'Not recorded':`${m.timepoint} ${m.time_unit==='hour'?'hours':'days'}`}</span></td>}
-    <td><details className="sample-group-members"><summary>{group.samples.length} sample{group.samples.length===1?'':'s'}</summary><ul>{group.samples.map(row=><li key={row.key} title={row.name}>{withoutPrefix(row.name,prefix)}</li>)}</ul></details></td>
-    <td>{missing.length?<span className="sample-warning">{missing.map(note=>`${note.assay}: no usable Ct in ${note.count} sample${note.count===1?'':'s'}`).join('; ')}</span>:<span className="sample-ready">Samples identified</span>}</td>
-   </tr>
-  })}</tbody></table></div>
-  {!groups.length&&!layoutIssue&&<p>No samples match this view. Check sample roles or choose another run.</p>}
+  {(groups.length>0||!layoutIssue)&&<CheckSamples experiment={experiment} annotations={annotations} run={runFilter} groups={groups} prefix={prefix} setupFor={setupFor} onLayout={dirty?undefined:onLayout} metadata={metadata} checks={checks}
+   treatmentOf={({key,group})=>labels[key]??treatmentLabel(metadata(group.samples[0]),prefix)}
+   onTreatment={({key,group},value)=>{setLabels(current=>({...current,[key]:value}));edit(group.samples.map(row=>row.key),{condition:prefix+value,series:prefix+value})}}
+   onConcentration={({group},value)=>edit(group.samples.map(row=>row.key),{concentration_nm:value})}/>}
   {technical.length>0&&<div className="setup-qc-note"><strong>QC / no-template controls</strong><span>{technical.map(row=>row.name).join(', ')}</span><p>Kept for quality review and excluded from expression calculations. These are separate from scrambled comparison controls.</p></div>}
   <details className="sample-details-editor setup-advanced"><summary>Individual samples &amp; optional fields</summary>
    <p>Use this editor for individual corrections, cell lines, time points, replicate labels and biological-unit IDs. Dose values are in nM: 0.05 µM = 50 nM.</p>
@@ -94,6 +86,6 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
   </details>
   {children}
   {(error||issues.length>0)&&<div className="setup-notice needs-input" role="alert">{error&&<p>{error}</p>}{issues.length>0&&<ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}</div>}
-  <footer className="setup-footer"><span role="status">{dirty?'Changes will be saved when you continue.':status||'Sample names suggest the conditions. Only you know which samples are separate cultures.'}</span><div>{dirty&&<button className="text-button" onClick={discard}>Discard edits</button>}<button disabled={busy||issues.length>0} onClick={()=>void save()}>{busy?'Saving…':'Save and continue'}</button></div></footer>
+  <footer className="setup-footer"><span role="status">{dirty?'Your changes are saved when you go to step 2.':status||`Only you know whether these are separate cultures: check the numbers above. ${nextStep}`}</span><div>{dirty&&<button className="text-button" onClick={discard}>Discard edits</button>}<button disabled={busy||issues.length>0} onClick={()=>void save()}>{busy?'Saving…':'Save and go to step 2'}</button></div></footer>
  </section>
 }

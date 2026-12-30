@@ -32,6 +32,7 @@ import {useWindowFileDrop} from './fileDrop'
 import {addFiles,fileKey,importReport,uploadRequests,type ImportFailure,type UploadMode,type UploadOutcome,type UploadRequest} from './uploads'
 import {AddPlatesPanel} from './AddPlatesPanel'
 import {experimentFiles,withoutExtension} from './plates'
+import {controlsBySample,savedRunSetup,type RunSetup} from './runSetup'
 import {allControls,conditionRows,controlIssues,currentControls,fillControls,sameControls,type ComparisonControls} from './comparisonControls'
 import {carriedExclusions,controlsNow,currentGroups,followControls,sampleWells} from './carryOver'
 import {ReplicateSplits,type SplitChange} from './ReplicateSplits'
@@ -631,9 +632,16 @@ function App() {
   }
   const comparisonIssues=[...setupIssues,...designIssues(designDraft??selectedExperiment?.experiment_design)]
   setupIssues.push(...designIssues(selectedExperiment?.experiment_design))
-  if(designDraft)setupIssues.push('Use Save and continue in Choose comparisons to save the experimental design.')
+  if(designDraft)setupIssues.push('Save the experimental design first: go back to Choose comparisons and choose Save and go to step 3.')
 
-  const savedSetup=versions.find(v=>v.result.run_id===selectedRunId)?.result
+  const lastResult=(run:string)=>versions.find(v=>v.result.run_id===run)?.result
+  const savedSetup=lastResult(selectedRunId)
+  // The open run as it is being edited; every other run as it was last left, in this session or on disk.
+  const setupFor=(run:string):RunSetup=>{
+    if(!selectedExperiment||run===selectedRunId)return {references:stability?[]:analysisConfig.referenceAssays,controlOf:stability?{}:controlsBySample(conditions,activeControls),chosen:!stability&&Boolean(setupEdited||savedSetup),excluded:Object.keys(excludedSamples),stability}
+    const memory=setupDrafts.current[JSON.stringify([selectedExperiment.id,run])]
+    return savedRunSetup(selectedExperiment,sampleInstances,run,lastResult(run),memory?.context_revision===selectedExperiment.context_revision?memory:undefined)
+  }
   const sorted=(values:string[])=>JSON.stringify([...values].sort())
   const groups=(value:Record<string,string>)=>JSON.stringify(Object.entries(value).filter(([name,label])=>label.trim()&&!technicalSamples.includes(name)&&!Object.hasOwn(excludedSamples,name)).sort(([a],[b])=>a.localeCompare(b)))
   const draftDirty=Boolean(designDraft||mappingDirty||layoutDirty||setupEdited||(savedSetup&&savedSetup.context_revision===selectedExperiment?.context_revision&&(sorted(analysisConfig.referenceAssays)!==sorted(savedSetup.reference_assays)||(savedSetup.comparison_controls&&Object.keys(savedSetup.comparison_controls).length?!sameControls(activeControls,savedSetup.comparison_controls):sorted(baselineSamples)!==sorted(savedSetup.baseline_samples??[]))||sorted(technicalSamples)!==sorted(savedSetup.technical_control_samples??[])||sorted(Object.keys(excludedSamples))!==sorted(savedSetup.excluded_samples??[])||hitThreshold!==(savedSetup.hit_threshold??1.5)||statisticsMethod!==(savedSetup.statistics?.method??'descriptive')||groups(sampleGroups)!==groups(savedSetup.sample_groups??{}))))
@@ -700,7 +708,7 @@ function App() {
             </div></details>
             {loaded&&hasResults&&!stability&&!inSetup&&<ExcelDownload key={`${selectedExperiment.id}:${shownCalculation?.key??''}`} path={`${API_ROOT}${exportPath}`} experiment={selectedExperiment.name} calculation={shownCalculation} label="Download Excel"
               title={`One file with every gene${shownCalculation?' of the saved calculation you are viewing':''}: a summary, each culture with its formulas, and the settings`}/>}
-            <button className="setup-toggle quiet-button" disabled={inSetup&&(mappingDirty||layoutDirty||Boolean(designDraft))} title={inSetup&&(mappingDirty||layoutDirty||designDraft)?'Save and continue, or discard your unsaved edits first.':undefined} onClick={()=>setActiveTab(inSetup?'dashboard':'samples')}>{inSetup?'Back to results':'Set up analysis'}</button>
+            <button className="setup-toggle quiet-button" disabled={inSetup&&(mappingDirty||layoutDirty||Boolean(designDraft))} title={inSetup&&(mappingDirty||layoutDirty||designDraft)?'Save this step or discard your unsaved edits first.':undefined} onClick={()=>setActiveTab(inSetup?'dashboard':'samples')}>{inSetup?'Back to results':'Set up analysis'}</button>
           </div>}
         </header>
         {status&&<div className="status-bar" role="status" aria-live="polite"><span>{status}</span><button className="icon-button" aria-label="Dismiss update" onClick={()=>setStatus('')}>×</button></div>}
@@ -720,13 +728,13 @@ function App() {
             referenceAssays={analysisConfig.referenceAssays} annotations={sampleInstances} onQuality={saveQuality} onPreview={previewQuality} onRebuild={rebuildAnalyses} draftDirty={draftDirty}
             onSetup={run=>{if(run)selectRun(run);setActiveTab('samples')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalEntry(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
         </div>}
-        {selectedExperiment&&loaded&&activeTab==='plate'&&<PlateCheck key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onLayout={()=>setActiveTab('layout')} onSamples={()=>setActiveTab('samples')}/>}
+        {selectedExperiment&&loaded&&activeTab==='plate'&&<PlateCheck key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} setupFor={setupFor} onLayout={()=>setActiveTab('layout')} onSamples={()=>setActiveTab('samples')}/>}
         {activeTab === 'statistics' && <StatisticsView analyses={[...(analysisResult?[analysisResult]:[]),...versions.map(v=>v.result)]} runs={runs} selected={selectedStatistics??analysisResult} onSelect={setSelectedStatistics} currentRevision={selectedExperiment?.context_revision??0}/>}
         {activeTab === 'history' && <HistoryPanel experiment={selectedExperiment?.name??''} versions={versions} runs={runs} exportPath={`${API_ROOT}${exportPath}`}
           latestCsv={analysisResult&&!historicalResult?{href:`${API_ROOT}${exportPath}/export.csv`,label:`Latest result CSV · ${analysisResult.target_assay}`}:undefined}
           onOpen={entry=>{selectRun(entry.result.run_id);setHistoricalEntry(entry);setActiveTab('dashboard')}}/>}
         {selectedExperiment && loaded && inSetup && <section className="setup-flow" aria-label="Set up analysis">
-          <ol className="stepper">{setupSteps.map(([step,label],index)=><li key={step}><button aria-label={label} aria-current={activeTab===step||activeTab==='layout'&&step==='samples'?'step':undefined} disabled={index>setupIndex||layoutDirty||mappingDirty&&step!=='samples'||Boolean(designDraft)&&step!=='setup'} onClick={()=>openSetupStep(step)}><span aria-hidden="true">{index+1}</span>{label}</button></li>)}</ol>
+          <ol className="stepper">{setupSteps.map(([step,label],index)=><li key={step}><button aria-label={label} aria-current={activeTab===step||activeTab==='layout'&&step==='samples'?'step':undefined} disabled={index>setupIndex||layoutDirty||mappingDirty&&step!=='samples'||Boolean(designDraft)&&step!=='setup'} title={index>setupIndex?`Opens when you save step ${index}, with the button at the bottom of the page.`:undefined} onClick={()=>openSetupStep(step)}><span aria-hidden="true">{index+1}</span>{label}</button></li>)}</ol>
           {activeTab==='layout'&&<div className="setup-step">
             <h3>Check plate assignments</h3>
             <PlateLayoutPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onSave={saveLayout} onDirty={setLayoutDirty}/>
@@ -736,7 +744,8 @@ function App() {
             {typeQuestion&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
             <SampleMappingPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} onSave={saveAnnotations} onDirty={setMappingDirty}
               layoutIssue={layoutNeeded?layoutChecks.find(check=>check.blocking)?.message??'Check the plate assignments before continuing.':undefined}
-              onLayout={()=>openSetupStep('layout')} onContinue={()=>openSetupStep(stability?'review':'setup')}>
+              onLayout={()=>openSetupStep('layout')} onContinue={()=>openSetupStep(stability?'review':'setup')}
+              setupFor={setupFor} nextStep={stability?'Step 2 is a short review of the stability analysis.':'In step 2 you choose what each condition is compared with.'}>
             <details className="setup-advanced experiment-setup-options"><summary>Experiment settings &amp; plate assignments</summary>
               <ExperimentTypeChoice state={analysisType} busy={typeBusy} onChange={answerType}/>
               <p>Plate assignments are read from your file. Open the editor to check or correct them.</p><button className="quiet-button" disabled={mappingDirty} onClick={()=>openSetupStep('layout')}>View or correct plate assignments</button>

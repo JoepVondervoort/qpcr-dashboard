@@ -110,7 +110,7 @@ def main() -> None:
                     if step == 'Check samples':
                         page.get_by_role('button', name=step, exact=True).click()
                     elif page.get_by_role('button', name='Check samples', exact=True).get_attribute('aria-current') == 'step':
-                        page.get_by_role('button', name='Save and continue', exact=True).click()
+                        page.get_by_role('button', name='Save and go to step 2', exact=True).click()
                     else:
                         page.get_by_role('button', name='Choose comparisons', exact=True).click()
                 def open_analysis_options():
@@ -169,7 +169,7 @@ def main() -> None:
                 for run in parsed['runs']:
                     open_setup('Choose comparisons')
                     page.get_by_label('Analysis run',exact=True).select_option(run['id'])
-                    page.get_by_role('button',name='Save and continue',exact=True).click()
+                    page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                     create=page.get_by_role('button',name='Calculate expression',exact=True).first
                     expect(create).to_be_enabled()
                     create.click()
@@ -236,14 +236,14 @@ def main() -> None:
                 design.get_by_label('Experimental unit',exact=True).fill('independently transfected culture well')
                 design.get_by_label('Study design',exact=False).select_option('paired')
                 design.get_by_role('checkbox').check()
-                page.get_by_role('button',name='Save and continue',exact=True).click()
+                page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
                 open_setup('Choose comparisons')
                 open_analysis_options()
                 expect(page.get_by_label('Statistical approach',exact=False).locator('option[value="welch"]')).to_have_attribute('disabled','')
                 design.get_by_label('Study design',exact=False).select_option('independent')
                 design.get_by_role('checkbox').check()
-                page.get_by_role('button',name='Save and continue',exact=True).click()
+                page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
                 open_setup('Choose comparisons')
                 open_analysis_options()
@@ -268,7 +268,7 @@ def main() -> None:
                 page.get_by_label('Bulk field',exact=True).select_option('confluency')
                 page.get_by_label('Bulk value',exact=True).fill('125%')
                 page.get_by_role('button',name='Apply to selected',exact=True).click()
-                page.get_by_role('button',name='Save and continue',exact=True).click()
+                page.get_by_role('button',name='Save and go to step 2',exact=True).click()
                 expect(page.get_by_role('heading',name='Choose what to compare',exact=True)).to_be_visible()
                 after=detail()
                 assert after['sample_instances'][row['sample_instance_id']]['cell_line']=='Test cells'
@@ -585,7 +585,7 @@ def main() -> None:
                 design_panel=page.locator('.setup-comparisons .design-panel')
                 design_panel.get_by_label('Study design',exact=False).select_option('paired')
                 design_panel.get_by_role('checkbox').check()
-                page.get_by_role('button',name='Save and continue',exact=True).click()
+                page.get_by_role('button',name='Save and go to step 3',exact=True).click()
                 expect(page.get_by_role('heading',name='Review your analysis',exact=True)).to_be_visible()
                 page.get_by_role('button',name='Back to results',exact=True).click()
                 expect(evidence_chart.locator('[data-significance-p]')).to_have_count(0)

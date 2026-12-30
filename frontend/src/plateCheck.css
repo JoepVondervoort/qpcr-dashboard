@@ -16,10 +16,26 @@
 .check-cell[data-role="control"] { background:#eceeed; border-color:var(--rule-strong); }
 .check-cell[data-role="unnamed"] { border:1.5px dashed var(--warn); }
 .check-cell[data-excluded=true] { text-decoration:line-through; }
+.check-cell { position:relative; }
+/* A well without a Ct is open, whatever it is colored by; a water or other control is expected to be. */
+.check-cell[data-signal=none] { border:2px solid var(--muted); background:var(--surface); }
+.check-cell[data-signal=none][data-role="control"] { border:1px solid var(--rule-strong); background:var(--surface); }
+.check-cell[data-signal=none][data-role="unnamed"] { border:1.5px dashed var(--warn); }
+.swatch-no-ct { background:var(--surface); border:2px solid var(--muted) !important; }
+/* Lines between conditions, cultures and genes, drawn in the gap between two wells. */
+.check-cell[data-left]::before,.check-cell[data-top]::after { content:''; position:absolute; pointer-events:none; }
+.check-cell[data-left]::before { top:-3px; bottom:-3px; left:-4px; border-left:1px dotted var(--rule-strong); }
+.check-cell[data-left=condition]::before { border-left:1px solid var(--muted); }
+.check-cell[data-top]::after { left:-3px; right:-3px; top:-4px; border-top:1px solid var(--rule); }
+.check-cell[data-top=condition]::after { border-top-color:var(--muted); }
 .check-cell[data-related=true] { box-shadow:0 0 0 2px #22373c; }
 .check-cell[data-filtered=true] { background:#f3f5f4 !important; border-style:dashed; color:transparent; }
 .swatch-unnamed { background:#fff; border:1.5px dashed var(--warn) !important; }
-.check-legend { max-height:240px; overflow:auto; }
+.check-legend { max-height:320px; overflow:auto; }
+.check-legend li { display:grid; grid-template-columns:12px minmax(0,1fr); gap:8px; align-items:start; overflow-wrap:anywhere; }
+.check-legend .legend-note { display:block; }
+.check-legend li i { margin:2px 0 0; }
+.legend-prefix { margin:12px 0 8px; color:var(--muted); font-size:var(--text-xs); overflow-wrap:anywhere; }
 
 .check-facts { display:grid; gap:2px; margin:0 0 10px; font-size:var(--text-sm); }
 .check-facts div { display:grid; grid-template-columns:118px minmax(0,1fr); gap:8px; }
@@ -37,20 +53,8 @@
 .check-table tr[data-role="unnamed"] td { background:var(--warn-soft); }
 .check-table tr[data-role="control"] td { color:var(--muted); }
 .check-table tr[data-excluded=true] td.numeric { color:var(--muted); text-decoration:line-through; }
-.check-table .numeric,.culture-wells .numeric { text-align:right; font-variant-numeric:tabular-nums; }
+.check-table .numeric { text-align:right; font-variant-numeric:tabular-nums; }
 
-.culture-view { display:grid; gap:18px; }
-.culture-group h4 { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0 0 8px; font-size:var(--text-md); }
-.culture-group h4 i { width:12px; height:12px; border:1px solid var(--rule-strong); border-radius:50%; }
-.culture-group h4 small { color:var(--muted); font-weight:400; }
-.culture-card { padding:10px 12px; background:var(--surface); border:1px solid var(--rule); border-top:5px solid var(--rule-strong); border-radius:var(--radius); font-size:var(--text-sm); }
-.culture-card h5 { margin:0 0 6px; font-size:var(--text-md); overflow-wrap:anywhere; }
-.culture-wells { width:100%; border-collapse:collapse; font-size:var(--text-xs); }
-.culture-wells th,.culture-wells td { padding:3px 4px; text-align:left; vertical-align:top; border-top:1px solid var(--rule); }
-.culture-wells thead th { border-top:0; color:var(--muted); font-weight:500; }
-.culture-wells span[data-used=false] { color:var(--muted); text-decoration:line-through; }
-.culture-controls ul,.culture-unnamed ul { margin:0; padding-left:18px; color:var(--ink-soft); font-size:var(--text-sm); line-height:1.6; }
-.culture-unnamed h4 { color:var(--warn); }
 .check-warnings summary { cursor:pointer; font-size:var(--text-sm); font-weight:600; }
 .check-warnings ul { margin:8px 0 0; }
 
@@ -60,55 +64,5 @@
  .check-facts div { grid-template-columns:96px minmax(0,1fr); }
 }
 .plate-check .segmented button[role=tab][aria-selected=true] { background:var(--surface); color:var(--accent); box-shadow:var(--shadow); }
-
-/* Culture positions are illustrative and separate from instrument well addresses. */
-.culture-view,.culture-group,.culture-vessel-layout,.culture-vessels,.culture-vessel-unit { min-width:0; }
-.culture-view-tools { display:flex; flex-wrap:wrap; align-items:end; gap:12px; padding:14px 16px; border:1px solid var(--rule); border-radius:var(--radius-l); background:var(--surface); }
-.culture-view-tools label { display:grid; gap:5px; color:var(--muted); font-size:var(--text-xs); }
-.culture-view-tools select { min-width:180px; }
-.culture-view-tools > .helper-text { align-self:center; }
-.culture-vessel-layout { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(270px,1fr); align-items:start; gap:20px; }
-.culture-vessels { display:grid; gap:16px; }
-.culture-vessel-label { display:flex; align-items:baseline; justify-content:space-between; gap:10px; padding:0 4px 7px; font-size:var(--text-xs); font-weight:600; }
-.culture-vessel-label small { color:var(--muted); font-weight:400; }
-.culture-vessel-scroll { overflow-x:auto; padding:3px 3px 10px; }
-.culture-vessel { display:grid; grid-template-columns:repeat(var(--culture-columns),minmax(76px,1fr)); gap:12px; padding:20px; border:1px solid var(--rule-strong); border-radius:var(--radius-l); background:linear-gradient(135deg,var(--paper),var(--subtle)); box-shadow:inset 0 0 0 5px #ffffff9c,0 5px 12px #203b3810; }
-.culture-well { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; aspect-ratio:1; min-width:0; padding:10px 6px; border:2px solid var(--rule-strong); border-radius:50%; background:radial-gradient(circle at 38% 28%,#ffffffc7,transparent 65%),var(--culture-fill); color:var(--ink); box-shadow:inset 0 0 0 4px #ffffff8c,inset 0 -5px 10px #21483b15; cursor:pointer; }
-.culture-well:hover:not(:disabled) { border-color:var(--muted); transform:translateY(-1px); }
-.culture-well[aria-pressed=true] { outline:3px solid var(--muted); outline-offset:3px; }
-.culture-well:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
-.culture-well:disabled { opacity:1; background:var(--subtle); border:2px dashed var(--rule-strong); box-shadow:inset 0 0 0 4px #ffffff80; color:var(--muted); cursor:default; }
-.culture-well-position { font-size:var(--text-xs); color:var(--muted); }
-.culture-well-name { position:relative; z-index:1; max-width:100%; font-size:var(--text-xs); font-weight:600; line-height:1.25; overflow-wrap:anywhere; }
-.culture-well-line { position:relative; z-index:1; max-width:100%; font-size:var(--text-xs); overflow-wrap:anywhere; }
-.culture-well-liquid { display:flex; justify-content:center; gap:4px; height:10px; width:65%; opacity:.65; }
-.culture-well-liquid i { display:block; width:9px; height:5px; border:1px solid var(--muted); border-radius:65% 35% 55% 45%; background:#89b29a70; transform:rotate(-25deg); }
-.culture-well-liquid i:nth-child(even) { transform:rotate(35deg) translateY(3px); }
-.culture-well:disabled .culture-well-liquid { visibility:hidden; }
-.culture-vessels[data-dishes=true] { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); }
-.culture-vessel[data-dish=true] { display:block; padding:8px; border-radius:50%; background:linear-gradient(140deg,var(--surface),var(--subtle)); }
-.culture-vessel[data-dish=true] .culture-well { width:100%; min-height:150px; padding:20px; box-shadow:inset 0 0 0 7px #ffffff80,inset 0 -12px 24px #21483b15; }
-.culture-vessel[data-dish=true] .culture-well-name { font-size:var(--text-md); }
-.culture-selected { position:sticky; top:16px; min-width:0; }
-.culture-selected .culture-card { padding:16px; box-shadow:var(--shadow); overflow-x:auto; }
-.culture-selected .culture-card h5 { font-size:var(--text-lg); margin-bottom:12px; }
-@media (max-width:1000px) {
- .culture-vessel-layout { grid-template-columns:minmax(0,1fr); }
- .culture-selected { position:static; }
-}
-@media (max-width:640px) {
- .culture-vessel { padding:15px; gap:10px; }
- .culture-view-tools { align-items:stretch; }
- .culture-view-tools label { flex:1 1 100%; }
-}
-@media (prefers-reduced-motion:reduce) {
- .culture-well:hover:not(:disabled) { transform:none; }
-}
-
-.culture-condition-legend { display:flex; flex-wrap:wrap; gap:8px 18px; margin:0 0 14px; font-size:var(--text-xs); }
-.culture-condition-legend > span { display:inline-flex; align-items:center; gap:6px; }
-.culture-condition-legend i { width:12px; height:12px; border:1px solid var(--rule-strong); border-radius:50%; }
-.culture-condition-legend small { color:var(--muted); }
-.culture-well-condition { position:relative; z-index:1; max-width:100%; font-size:var(--text-xs); line-height:1.2; overflow-wrap:anywhere; font-weight:400; }
 
 .check-category { display:inline-block; padding:3px 8px; border-radius:var(--radius-s); color:var(--ink); font-weight:500; }

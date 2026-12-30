@@ -2,6 +2,7 @@ import type {Experiment,RawRecord,SampleMetadata} from './types'
 import {sampleAnnotation,sampleKey} from './plotData'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
 import {findTime,withoutTime} from './timeTokens'
+import {UNASSIGNED} from './sampleNumbering'
 
 export type SetupSample={key:string;run:string;name:string;metadata:SampleMetadata;records:RawRecord[]}
 export type SetupGroup={key:string;run:string;metadata:SampleMetadata;samples:SetupSample[]}
@@ -34,7 +35,7 @@ export function sampleGroups(rows:SetupSample[]):SetupGroup[] {
  }
  return [...groups.values()]
 }
-export const setupPrefix=(rows:SetupSample[])=>sharedPrefix(rows.filter(row=>row.metadata.role!=='technical_control').map(row=>row.name))
+export const setupPrefix=(rows:SetupSample[])=>sharedPrefix(rows.filter(row=>row.metadata.role!=='technical_control'&&row.name!==UNASSIGNED).map(row=>row.name))
 export const setupContext=(metadata:SampleMetadata)=>[metadata.cell_line,metadata.confluency].filter(Boolean).join(' · ')
 export function treatmentLabel(metadata:SampleMetadata,prefix=''):string {
  let label=withoutPrefix(metadata.series||metadata.condition,prefix)

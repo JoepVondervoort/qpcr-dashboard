@@ -64,3 +64,9 @@ test('a sample measured on two plates keeps each plate apart, never pooling thei
  const [card]=sampleCards(wellRows(twoPlates,{[key('S.1')]:annotation('S','1')},{}))
  assert.deepEqual(card.genes.map(g=>[g.assay,g.plate,g.wells.length,Number(g.mean.toFixed(1))]),[['GAPDH','P1',2,18.1],['GAPDH','P2',1,22]])
 })
+
+test('a well left out of the mean says whether it was excluded or gave no Ct',()=>{
+ const wells=[record('A1','S.1','GAPDH',18),record('A2','S.1','GAPDH',null),record('A3','S.1','GAPDH',19,{omit:true})]
+ const [card]=sampleCards(wellRows(wells,{[key('S.1')]:annotation('S','1')},{}))
+ assert.deepEqual(card.genes[0].wells.map(w=>[w.used,w.excluded]),[[true,false],[false,false],[false,true]])
+})

@@ -10,7 +10,7 @@ export type WellRole='sample'|'control'|'unnamed'
 export const NO_NAME='no name'
 export type WellRow={id:string;run:string;runName:string;plate:string|null;well:string;assay:string;ct:number|null;detected:boolean;excluded:string
  sample:string;instrument:string|null;group:string;condition:string;time:string;replicate:string;cellLine:string;confluency:string;role:WellRole}
-export type SampleWell={well:string;plate:string|null;ct:number|null;used:boolean}
+export type SampleWell={well:string;plate:string|null;ct:number|null;used:boolean;excluded:boolean}
 /** A sample's wells for one gene on one plate: wells on different plates are never pooled. */
 export type SampleGene={assay:string;plate:string|null;wells:SampleWell[];mean:number|null}
 export type SampleCard={key:string;run:string;runName:string;sample:string;instrument:string|null;group:string;condition:string;time:string
@@ -47,7 +47,7 @@ export function sampleCards(rows:WellRow[]):SampleCard[] {
   const first=wells[0]
   const pairs=[...new Map(wells.map(w=>[JSON.stringify([w.assay,w.plate]),{assay:w.assay,plate:w.plate}])).values()].sort((a,b)=>natural(a.assay,b.assay)||natural(a.plate??'',b.plate??''))
   const genes=pairs.map(({assay,plate})=>{const found=wells.filter(w=>w.assay===assay&&w.plate===plate)
-   return {assay,plate,wells:found.map(w=>({well:w.well,plate:w.plate,ct:w.ct,used:usable(w)})),mean:mean(found.filter(usable).map(w=>w.ct!))}})
+   return {assay,plate,wells:found.map(w=>({well:w.well,plate:w.plate,ct:w.ct,used:usable(w),excluded:Boolean(w.excluded)})),mean:mean(found.filter(usable).map(w=>w.ct!))}})
   return {key,run:first.run,runName:first.runName,sample:first.sample,instrument:first.instrument,group:first.group,condition:first.condition,time:first.time,
    replicate:first.replicate,cellLine:first.cellLine,confluency:first.confluency,genes}
  }).sort((a,b)=>natural(a.group,b.group)||natural(a.replicate,b.replicate)||natural(a.sample,b.sample))

@@ -33,11 +33,61 @@ def synthetic_workbook(path: Path):
                 for assay in ['SCN1A', 'GAPDH', 'RPL32']:
                     for technical in range(2):
                         ct = 20 + (baseline + replicate / 5 - (2 if condition == 'SCN1A' else 0) if assay == 'SCN1A' else 0) + technical / 10
-                        missing = (dose == 150 and condition == 'SCN1A' and replicate == 2 and assay == 'SCN1A') or (condition == 'Scrambled' and replicate == 2 and assay == 'RPL32')
+                        missing = (dose == 150 and condition == 'SCN1A' and replicate == 2 and assay == 'SCN1A') or (assay == 'RPL32' and (condition, replicate, technical) != ('Scrambled', 1, 0))
                         sheet.append([f'{chr(65 + index // 24)}{index % 24 + 1}', f'{condition}_{dose}nM.{replicate}', assay, 'Undetermined' if missing else ct])
                         index += 1
     sheet.append(['D1', 'H2O', 'SCN1A', 'Undetermined'])
     book.save(path)
+
+
+def check_linked_plate(page, detail):
+    """A culture and its wells select each other; a well without a Ct never looks like one with a Ct."""
+    records = [record for record in detail['raw_records'] if re.search(r'Scrambled_150 ?nM\.2$', record['sample'])]
+    row = page.locator('.check-samples-table tr').filter(has_text=re.compile(r'Scrambled_150 ?nM\.2'))
+    pressed = page.locator('.culture-map button[aria-pressed="true"]')
+    row.get_by_role('button', name='Culture 2', exact=True).click()
+    expect(pressed).to_have_count(len(records))
+    expect(page.locator('.culture-detail')).to_contain_text(records[0]['sample'])
+    without_ct = sum(record['ct'] is None for record in records)
+    assert without_ct and page.locator('.culture-map button[aria-pressed="true"][data-signal="none"]').count() == without_ct
+    row.get_by_role('button', name='Culture 2', exact=True).click()
+    expect(pressed).to_have_count(0)
+    page.locator(f'.culture-map button[aria-label^="{records[0]["well"]}:"]').click()
+    expect(row).to_have_attribute('data-selected', 'true')
+    page.get_by_role('button', name='Show RPL32 on the plate', exact=True).click()
+    expect(pressed).to_have_count(0)
+    biological = [r for r in detail['raw_records'] if r['assay'] == 'RPL32' and 'nM' in r['sample']]
+    expect(page.locator('.culture-map button:not([data-dim])')).to_have_count(len(biological))
+    page.get_by_role('button', name='Show all genes', exact=True).click()
+
+
+def check_own_dose(page):
+    """A dose corrected for one culture shows at that culture, and does not pass for the dose of its whole condition."""
+    page.get_by_text('Individual samples & optional fields', exact=True).click()
+    page.locator('.individual-samples-table tr').filter(has_text=re.compile(r'Scrambled_150 ?nM\.2')).get_by_label(re.compile(r'^Concentration \(nM\)')).fill('175')
+    row = page.locator('.check-samples-table tr').filter(has_text=re.compile(r'Scrambled_150 ?nM\.2'))
+    expect(row.locator('.culture-own')).to_have_text('175 nM')
+    expect(page.locator('.check-samples-table').get_by_placeholder('mixed', exact=True)).to_have_count(1)
+    page.get_by_role('button', name='Discard edits', exact=True).click()
+    expect(page.locator('.culture-own')).to_have_count(0)
+    page.get_by_text('Individual samples & optional fields', exact=True).click()
+
+
+def check_culture_view(page):
+    """Each treatment stands beside its control at the same dose, without invented culture-plate positions."""
+    page.get_by_role('button', name='Back to results', exact=True).click()
+    page.get_by_role('button', name='Plate & samples', exact=True).click()
+    page.get_by_role('tab', name='Cell culture', exact=True).click()
+    expect(page.locator('.culture-block > h4')).to_have_text(['50 nM', '150 nM', '200 nM'])
+    for block in page.locator('.culture-block').all():
+        expect(block.locator('h5')).to_have_text([re.compile('^SCN1A'), re.compile('^Scrambled.*control$')])
+    expect(page.locator('.culture-circle')).to_have_count(12)
+    expect(page.locator('.gene-notices')).to_contain_text('RPL32 is not used as a reference gene.')
+    expect(page.get_by_label('Culture vessel')).to_have_count(0)
+    page.locator('.culture-circle').first.click()
+    expect(page.locator('.culture-details')).to_contain_text('GAPDH')
+    page.get_by_role('button', name='Show RPL32 on the plate', exact=True).click()
+    expect(page.get_by_label('Gene on the plate', exact=True)).to_have_value('RPL32')
 
 
 def main():
@@ -91,8 +141,8 @@ def main():
                 detail = page.request.get(path).json()
                 doses = {m['concentration_nm'] for m in detail['sample_instances'].values() if m.get('role') != 'technical_control'}
                 assert doses == {50, 150, 200}
-                def continue_setup():
-                    button = page.get_by_role('button', name='Save and continue', exact=True)
+                def continue_setup(step=2):
+                    button = page.get_by_role('button', name=f'Save and go to step {step}', exact=True)
                     expect(button).to_be_enabled()
                     button.click()
                 def choose_scrambled():
@@ -104,13 +154,23 @@ def main():
                         page.locator('.setup-flow').screenshot(path=str(args.screenshot.with_stem(args.screenshot.stem + suffix)))
                 page.get_by_role('button', name='Set up analysis', exact=True).click()
                 expect(page.get_by_role('button', name='Check samples', exact=True)).to_have_attribute('aria-current', 'step')
-                expect(page.locator('.grouped-samples-table tbody tr')).to_have_count(6)
+                # Six conditions, each with a row for both of its cultures.
+                expect(page.locator('.check-samples-table tbody')).to_have_count(6)
+                expect(page.locator('.check-samples-table tbody tr')).to_have_count(12)
+                expect(page.get_by_role('button', name='Choose comparisons', exact=True)).to_have_attribute('title', re.compile('Opens when you save step 1'))
                 inputs = page.locator('input[aria-label^="Concentration (nM) for group"]')
                 assert set(inputs.evaluate_all('(nodes)=>nodes.map(node=>node.value)')) == {'50', '150', '200'}
                 expect(page.locator('.sample-details-editor')).not_to_have_attribute('open', '')
                 expect(page.locator('.mapping-bulk')).to_have_count(0)
                 expect(page.locator('.setup-qc-note')).to_contain_text('H2O')
-                expect(page.locator('.grouped-samples-table')).to_contain_text('SCN1A: no usable Ct in 1 sample')
+                # One message for the gene that failed, with what to do about it, and one for the culture without SCN1A.
+                notices = page.locator('.gene-notices')
+                expect(notices.locator('li')).to_have_count(2)
+                expect(notices).to_contain_text('RPL32 hardly worked: a Ct in only')
+                expect(notices).to_contain_text('Untick it in step 2')
+                expect(notices).to_contain_text('SCN1A: no usable Ct in 1 of 12 cultures.')
+                check_linked_plate(page, detail)
+                check_own_dose(page)
                 assert page.get_by_role('button', name='Calculate expression', exact=True).count() == 0
                 assert page.get_by_role('button', name='Overview', exact=True).count() == 0
                 screenshot('-samples')
@@ -131,7 +191,7 @@ def main():
                 assert 'Scrambled' in selector.locator('option:checked').inner_text()
                 # Recognizing a reference gene's name must not hide missing values in controls.
                 expect(page.get_by_label('Use RPL32 as reference', exact=True)).to_be_checked()
-                expect(page.get_by_role('button', name='Save and continue', exact=True)).to_be_disabled()
+                expect(page.get_by_role('button', name='Save and go to step 3', exact=True)).to_be_disabled()
                 expect(page.locator('.setup-summary')).to_contain_text('Every selected reference gene is required in each comparison control')
                 for row in page.locator('.comparison-table tr[data-control]').all():
                     expect(row).to_contain_text('Control: RPL32: no usable Ct in 1 sample')
@@ -153,11 +213,11 @@ def main():
                 dose50 = row150.locator('option').filter(has_text=re.compile(r'Scrambled.*50 ?nM')).first
                 row150.select_option(dose50.get_attribute('value'))
                 expect(page.locator('.comparison-table')).to_contain_text('Different concentration: 150 nM is compared with 50 nM')
-                expect(page.get_by_role('button', name='Save and continue', exact=True)).to_be_enabled()
+                expect(page.get_by_role('button', name='Save and go to step 3', exact=True)).to_be_enabled()
                 expect(selector.locator('option:checked')).to_have_text('Chosen per condition')
                 choose_scrambled()
                 screenshot('-comparisons')
-                continue_setup()
+                continue_setup(3)
                 expect(page.get_by_role('heading', name='Review your analysis', exact=True)).to_be_visible()
                 saved = page.request.get(path).json()
                 draft = saved['analysis_setup_drafts'][detail['parsed_summary']['runs'][0]['id']]
@@ -173,7 +233,7 @@ def main():
                 expect(page.get_by_label('Use GAPDH as reference', exact=True)).to_be_checked()
                 expect(page.get_by_label('Use RPL32 as reference', exact=True)).not_to_be_checked()
                 assert 'Scrambled' in page.get_by_label('Compare treatments with', exact=True).locator('option:checked').inner_text()
-                continue_setup()
+                continue_setup(3)
                 expect(page.locator('.analysis-review-facts')).to_contain_text('3 conditions compared with 3 controls')
                 screenshot('-review')
                 page.set_viewport_size({'width':390,'height':844})
@@ -197,9 +257,11 @@ def main():
                 page.set_viewport_size({'width':390,'height':844})
                 assert page.evaluate('document.body.scrollWidth') <= 391
                 screenshot('-mobile-samples')
+                page.set_viewport_size({'width':1440,'height':1100})
+                check_culture_view(page)
                 assert not errors, errors
                 browser.close()
-                print('Browser passed: grouped samples, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
+                print('Browser passed: cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
         finally:
             server.terminate()
             server.wait(timeout=15)

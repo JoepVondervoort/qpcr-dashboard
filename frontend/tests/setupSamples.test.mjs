@@ -57,3 +57,8 @@ test('saved setup resumes only against the reviewed mapping revision',()=>{
  assert.equal(setup.readSetupDraft({...exp,context_revision:3},'r'),null)
  assert.equal(setup.readSetupDraft({...exp,analysis_setup_drafts:{r:{}}},'r'),null)
 })
+
+test('a well without a name does not hide the part that all sample names share',()=>{
+ const row=name=>({key:name,run:'r',name,metadata:{role:'biological'},records:[]})
+ assert.equal(setup.setupPrefix([row('LAD_HDFn_a.1'),row('LAD_HDFn_b.1'),row('Unassigned sample')]),'LAD_HDFn_')
+})

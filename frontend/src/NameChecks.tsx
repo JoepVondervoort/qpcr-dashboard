@@ -26,13 +26,13 @@ export function NameChecks({checks,busy,onConfirm,replicates=[],onReplicates,def
    <div className="question-actions">
     {!deferred&&<button disabled={busy} onClick={()=>onReplicates?.(chosen)}>{chosen.length?`Save: ${chosen.length} group${chosen.length===1?'':'s'} as replicates${all?'':`, ${replicates.length-chosen.length} kept separate`}`:'Save: keep every name as its own condition'}</button>}
     <button className="quiet-button" disabled={busy} onClick={()=>update(all?[]:replicates.map(group=>group.condition))}>{all?'Untick all':'Tick all'}</button>
-    {deferred&&<small>Choices are recorded with Save and continue. Unticked groups stay separate.</small>}
+    {deferred&&<small>Choices are recorded when you save and go to step 2. Unticked groups stay separate.</small>}
    </div>
   </div>}
   {count>0&&<div className="name-checks" role="status">
    <p><strong>{count} sample name{count===1?' was':'s were'} read with a guess.</strong> Rows marked <span className="name-check-badge">check</span> show what was read. Correct anything that is wrong, then confirm.</p>
    <ul>{reasons.slice(0,3).map(reason=><li key={reason}>{reason}</li>)}{reasons.length>3&&<li>and {reasons.length-3} similar</li>}</ul>
-   {deferred?<p>Save and continue confirms the assignments you have reviewed.</p>:<button className="quiet-button" disabled={busy} onClick={onConfirm}>Confirm {count} suggestion{count===1?'':'s'}</button>}
+   {deferred?<p>Saving and going to step 2 confirms the assignments you have reviewed.</p>:<button className="quiet-button" disabled={busy} onClick={onConfirm}>Confirm {count} suggestion{count===1?'':'s'}</button>}
   </div>}
  </>
 }

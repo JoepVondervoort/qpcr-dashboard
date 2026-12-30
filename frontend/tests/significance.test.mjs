@@ -30,21 +30,21 @@ test('a reason that holds for every comparison is said once',()=>{
  assert.equal(sharedReason(['Same.','Other.']),'');assert.equal(sharedReason(['Only one.']),'');assert.equal(sharedReason([]),'')
 })
 
-const entry=(changes={})=>({condition:'p21',run:'R',n:3,controlN:3,p:.012,method:'welch',planned:6,status:'significant',reason:'',partial:false,series:'s',category:'c',...changes})
+const entry=(changes={})=>({condition:'p21',run:'R',n:3,controlN:3,p:.012,method:'welch',corrected:6,status:'significant',reason:'',partial:false,series:'s',category:'c',...changes})
 test('the legend names the test, the control, the correction and what the marks mean',()=>{
  const exact=significanceLegend([entry(),entry({condition:'p53'})],['p = 0.012','p = 0.012'])
  assert.equal(exact,'P-values: Welch’s t-test on ΔCt against the control, two-sided, Holm-corrected for 6 comparisons; all cultures come from one experiment.')
- const asStars=significanceLegend([entry({method:'paired',planned:1})],['*'])
+ const asStars=significanceLegend([entry({method:'paired',corrected:1})],['*'])
  assert.match(asStars,/^\* p < 0\.05, \*\* p < 0\.01, \*\*\* p < 0\.001, ns: p ≥ 0\.05\. Paired t-test on ΔCt against the control culture of the same replicate, two-sided\.$/)
  assert.equal(significanceLegend([],[]),'')
 })
 
 const result={run_id:'run',context_revision:1,sample_groups:{one:'drug',two:'drug'},samples:[{sample:'one',delta_ct:1,fold_change:2},{sample:'two',delta_ct:1.2,fold_change:2.4}],
- statistics:{method:'paired',alpha:.05,planned_comparison_count:3,batch_planned_comparison_count:9,comparisons:[{condition:'drug',status:'tested',n:2,control_n:2,p_value:.04,adjusted_p_value:.3,reason:'Because.'}]}}
+ statistics:{method:'paired',alpha:.05,planned_comparison_count:3,batch_planned_comparison_count:9,corrected_comparison_count:4,comparisons:[{condition:'drug',status:'tested',n:2,control_n:2,p_value:.04,adjusted_p_value:.3,reason:'Because.'}]}}
 const points=[{run:'run',sample:'one',series:'series',category:'day21'},{run:'run',sample:'two',series:'series',category:'day21'}]
 test('a tested comparison is marked whether or not it is significant; a waiting one says why there is no p-value',()=>{
  const [tested]=resultEvidence(result,points,1)
- assert.equal(tested.status,'not_significant');assert.equal(tested.p,.3);assert.equal(tested.category,'day21');assert.equal(tested.planned,9);assert.equal(tested.method,'paired')
+ assert.equal(tested.status,'not_significant');assert.equal(tested.p,.3);assert.equal(tested.category,'day21');assert.equal(tested.corrected,4);assert.equal(tested.method,'paired')
  const waiting={...result,statistics:{...result.statistics,waiting:'Confirm first.',comparisons:[{...result.statistics.comparisons[0],status:'waiting',p_value:null,adjusted_p_value:null,reason:'Confirm first.'}]}}
  const [entry]=resultEvidence(waiting,points,1)
  assert.equal(entry.status,'waiting');assert.equal(entry.p,null);assert.equal(entry.reason,'Confirm first.')

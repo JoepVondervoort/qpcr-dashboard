@@ -1,4 +1,4 @@
-import { condenseWarnings, formatP, normalityLabel } from './statisticsText'
+import { condenseWarnings, correctionText, foldText, formatP, normalityLabel, rounded as number, thresholdText } from './statisticsText'
 import { sharedPrefix, withoutPrefix } from './sampleNames'
 import { conditionDots } from './statisticsDots'
 import { sharedReason } from './significance'
@@ -14,6 +14,7 @@ export type StatisticalResult = {
   /** Why the p-values are held back for now. */
   waiting?: string
   planned_comparison_count?: number; /** With every gene of the same calculation. */ batch_planned_comparison_count?: number
+  /** The tests that share one Holm correction. */ corrected_comparison_count?: number
   method: string; software: string; alpha: number; adjustment: string; family: string
   warnings: string[]; groups: GroupResult[]; control_normality: Diagnostic
   comparisons: { condition: string; n: number; control_n: number; status: string
@@ -23,7 +24,6 @@ export type StatisticalResult = {
     /** Of a paired test: which cultures were compared with each other, and which had no partner. */
     pairs?: [string, string][]; unpaired?: string[]; difference_normality?: Diagnostic }[]
 }
-const number = (value: number | null | undefined) => value == null ? '—' : String(Number(value.toPrecision(3)))
 const DOT_WIDTH = 240, DOT_HEIGHT = 26
 
 /** Cultures on a log2 axis shared by every card, with 1× marked. */
@@ -39,8 +39,7 @@ const pValue = (value: number | null | undefined) => value == null ? '' : `; p\u
 
 function testText(result: StatisticalResult): string {
   if (result.waiting) return result.waiting
-  const planned = result.batch_planned_comparison_count ?? result.planned_comparison_count ?? result.comparisons.length
-  const correction = planned > 1 ? ` The adjusted p-value takes into account that ${planned} comparisons were made (Holm).` : ''
+  const correction = correctionText(result)
   if (result.method === 'welch') return `Welch’s t-test (two-sided) on the ΔCt of the cultures of each condition and its control.${correction}`
   if (result.method === 'paired') return `Paired t-test (two-sided) on the ΔCt of the cultures.${correction}`
   return 'No significance test was chosen for this experiment, so there are fold changes only.'
@@ -63,14 +62,14 @@ export function StatisticsResults({ result }: { result?: StatisticalResult }) {
   return <section className="panel statistics-results">
     <h3>Summary per condition</h3>
     <p>Arithmetic mean fold change ± SD of the cultures (charts on a log₂ axis show the geometric mean).{dots ? ' Dots: cultures on one shared log₂ scale; dashed line: 1×.' : ''} n counts cultures; their qPCR wells are averaged first.{allSmall ? ' Every condition has fewer than three cultures, so normality cannot be assessed and any test would be exploratory.' : ''}{prefix ? ` Condition names omit the shared prefix “${prefix}”.` : ''}</p>
-    <div className="condition-cards">{result.groups.map(group => <article className="condition-card" key={group.condition}>
+    <div className="condition-cards">{result.groups.map(group => { const fold = foldText(group); return <article className="condition-card" key={group.condition}>
       <h4 title={group.condition}>{name(group.condition)}</h4>
-      <p className="condition-value"><strong>{number(group.fold_change_mean)}×</strong> ± {number(group.fold_change_sd)} SD</p>
+      <p className="condition-value"><strong>{fold ? fold.mean : 'No fold change'}</strong>{fold?.spread && ` ${fold.spread}`}</p>
       {dots && <ConditionDots values={dots.values[group.condition] ?? []} domain={dots.domain} label={name(group.condition)} />}
       <p>n = {group.n}{group.incomplete_n ? ` · ${group.incomplete_n} incomplete` : ''}</p>
-      <p>{group.is_baseline ? 'Control' : `${group.above_threshold ? 'Mean meets' : 'Mean below'} the effect threshold · ${group.replicates_above_threshold}/${group.n} cultures meet it`}</p>
+      <p>{thresholdText(group)}</p>
       {!allSmall && <p className="condition-normality">Normality: {normalityLabel(group.normality.status)}{pValue(group.normality.p_value)}</p>}
-    </article>)}</div>
+    </article> })}</div>
     <h3>Comparisons with the control</h3>
     <p>{testText(result)}{common && ` ${common}`}</p>
     {!allSmall && !paired && <p>Normality of the control: {normalityLabel(result.control_normality.status)}{pValue(result.control_normality.p_value)}. {result.control_normality.reason}</p>}
@@ -109,7 +108,7 @@ export function StatisticsExplanation() {
       <p>Welch’s t-test compares the means of two groups of separate cultures without assuming that they vary equally. When all cultures come from one batch, a p-value says how clear the difference is in this experiment, not whether it would return in a repeat.</p>
       <p>A paired t-test looks at the difference between each culture and its partner in the control. It fits when replicate 1 of every condition shares a day, passage or donor: what all cultures of that day have in common then no longer counts as noise. Partners have the same biological unit when you filled it in, and otherwise the same replicate number. A culture without a partner is left out of the test and named.</p>
       <p>Both need at least two cultures (or pairs) per condition. With fewer than three, treat the result as a first look.</p>
-      <p>Each condition is compared with its control. Holm correction accounts for multiple comparisons. When one gene is calculated, the family contains that gene's comparisons. When all genes are calculated together, it contains every planned comparison of every gene in that run. Unestimable planned comparisons remain in the family conservatively. Separate batches and runs are not corrected together automatically.</p>
+      <p>Each condition is compared with its control. Holm correction accounts for multiple comparisons. When one gene is calculated, the family contains that gene's comparisons. When all genes are calculated together, it contains every tested comparison of every gene in that run. A comparison that could not be tested, for example because the gene has no Ct in the control, gives no p-value and does not count. Results saved by earlier versions counted those as well. Separate batches and runs are not corrected together automatically.</p>
     </details>
     <details><summary>6. What do p-values, confidence intervals and the hit threshold mean?</summary>
       <p>A p-value measures how incompatible the observed contrast is with equal population means under the model. It is not the probability that the saRNA works. Adjusted p &lt; 0.05 is evidence under the stated assumptions; a larger p does not demonstrate no effect.</p>

@@ -28,6 +28,20 @@ def holm(p_values: list[float]) -> list[float]:
     return adjusted
 
 
+def _corrected(comparisons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Holm over the comparisons that were tested. One that could not be tested gave no p-value, so there is nothing to correct for."""
+    adjusted = iter(holm([c["p_value"] for c in comparisons if c["status"] == "tested"]))
+    return [{**c, "adjusted_p_value": next(adjusted)} if c["status"] == "tested" else c for c in comparisons]
+
+
+def correct_together(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The results of the genes that were calculated together, with one correction over all their tests."""
+    corrected = iter(_corrected([c for r in results for c in r["statistics"]["comparisons"]]))
+    count = sum(r["statistics"]["tested_comparison_count"] for r in results)
+    return [{**r, "statistics": {**r["statistics"], "corrected_comparison_count": count,
+                                 "comparisons": [next(corrected) for _ in r["statistics"]["comparisons"]]}} for r in results]
+
+
 def _cultures(rows: list[dict[str, Any]], metadata: dict[str, dict[str, Any]] | None) -> list[Culture]:
     """The cultures with a ΔCt; without annotations the replicate number comes from the name."""
     def annotation(sample: str) -> dict[str, Any]:
@@ -108,15 +122,13 @@ def summarize_groups(rows: list[dict[str, Any]], assignments: dict[str, str], ba
         elif method != NO_TEST:
             comparison.update(_TESTS[method](_cultures(valid, sample_metadata), _cultures([by_sample[s] for s in group_baseline], sample_metadata)))
         comparisons.append(comparison)
-    tested = [c for c in comparisons if c["status"] == "tested"]
-    # Include every planned comparison in family size, even if some are not estimable.
-    adjusted = holm([c["p_value"] if c["status"] == "tested" else 1.0 for c in comparisons])
-    for c, p in zip(comparisons, adjusted):
-        if c["status"] == "tested":
-            c["adjusted_p_value"] = p
+    comparisons = _corrected(comparisons)
+    tested = sum(c["status"] == "tested" for c in comparisons)
     return {"method": method, "software": f"SciPy {scipy.__version__}", "alpha": 0.05,
             "adjustment": "Holm", "family": family,
-            "planned_comparison_count": len(comparisons), "tested_comparison_count": len(tested),
+            "planned_comparison_count": len(comparisons), "tested_comparison_count": tested,
+            # How many tests the correction covers; calculating several genes together makes it one correction for all of them.
+            "corrected_comparison_count": tested,
             "control_normality": {"status": "not_assessable", "p_value": None, "reason": "The controls of different comparisons are checked separately, never pooled; see each control above."} if separate_controls else normality(all_controls),
             "groups": summaries, "comparisons": comparisons,
             "warnings": _normality_warnings(summaries, comparisons, method) + ["The qPCR wells of a culture are averaged first and never counted as separate replicates.",

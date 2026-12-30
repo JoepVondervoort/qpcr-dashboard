@@ -81,7 +81,7 @@ def test_a_target_missing_in_one_control_leaves_the_other_comparisons():
     assert fold(result, "CMV + DOX") == [None] * 3
     assert {s["result_status"] for s in result["samples"] if s["sample"].startswith("CMV + DOX")} == {"control_unavailable"}
     assert "CMV - DOX" in result["baseline_note"]
-    # It stays in the declared family, untested, with the reason.
+    # It is listed with the reason, without a p-value.
     untested = next(c for c in result["statistics"]["comparisons"] if c["condition"] == "CMV + DOX")
     assert untested["status"] == "not_tested" and "not detected" in untested["reason"]
 

@@ -91,8 +91,10 @@ def _statistics(result: Result) -> tuple[str, str]:
         return "No significance test", ""
     if statistics.get("waiting"):
         return f"{test}. No p-values yet: {statistics['waiting']}", ""
-    planned = statistics.get("batch_planned_comparison_count") or statistics.get("planned_comparison_count")
-    text = f"{test}. Holm correction for {planned} comparison{'' if planned == 1 else 's'}. {statistics.get('family', '')}. {statistics.get('software', '')}"
+    # Earlier versions also corrected for planned comparisons that could not be tested.
+    count = statistics.get("corrected_comparison_count", statistics.get("batch_planned_comparison_count") or statistics.get("planned_comparison_count"))
+    correction = f"Holm correction for {count} comparison{'' if count == 1 else 's'}" if count else "No comparison could be tested"
+    text = f"{test}. {correction}. {statistics.get('family', '')}. {statistics.get('software', '')}"
     return text.strip(), result.get("batch_id") or result["target_assay"]
 
 

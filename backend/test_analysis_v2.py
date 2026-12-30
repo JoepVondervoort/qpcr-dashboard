@@ -171,15 +171,17 @@ def test_welch_contrast_matches_manual_standard_error_and_degrees_of_freedom():
     assert comparison['delta_ct_ci'] == pytest.approx([-2.5-t.ppf(.975,degrees)*standard_error, -2.5+t.ppf(.975,degrees)*standard_error])
 
 
-def test_unestimable_comparisons_remain_in_holm_family():
+def test_only_comparisons_that_were_tested_count_in_the_holm_correction():
     rows = records()
     rows = [r for r in rows if r['sample']!='other.2']
     result = calculate(rows, statistics_method='welch')
     comparisons = result['statistics']['comparisons']
     assert result['statistics']['planned_comparison_count']==2
     assert result['statistics']['tested_comparison_count']==1
+    assert result['statistics']['corrected_comparison_count']==1
     tested = next(c for c in comparisons if c['status']=='tested')
-    assert tested['adjusted_p_value']==pytest.approx(min(1,2*tested['p_value']))
+    assert tested['adjusted_p_value']==pytest.approx(tested['p_value'])
+    assert [c['adjusted_p_value'] for c in comparisons if c['status']!='tested']==[None]
 
 
 def test_upload_rejects_empty_layout_without_saving_experiment(tmp_path, monkeypatch):
@@ -295,10 +297,11 @@ def test_batch_saves_every_valid_target_and_corrects_across_all_targets(tmp_path
     assert result['errors'][0]['target_assay']=='UNDET'
     assert len(api.list_analysis_versions(project['id'],experiment['id']))==2
     contrasts=[c for r in result['results'] for c in r['statistics']['comparisons']]
-    # Two planned contrasts for each of three targets; failed target remains in family.
-    expected=holm([c['p_value'] for c in contrasts]+[1,1])
-    assert [c['adjusted_p_value'] for c in contrasts]==pytest.approx(expected[:4])
+    # Two contrasts for each of three targets were planned. UNDET has no Ct, so nothing of it was tested or counts.
+    assert [c['status'] for c in contrasts]==['tested']*4
+    assert [c['adjusted_p_value'] for c in contrasts]==pytest.approx(holm([c['p_value'] for c in contrasts]))
     assert all(r['statistics']['batch_planned_comparison_count']==6 for r in result['results'])
+    assert all(r['statistics']['corrected_comparison_count']==4 for r in result['results'])
     assert all(r['batch_id']==result['batch_id'] for r in result['results'])
     assert all(r['batch_errors']==result['errors'] for r in result['results'])
     assert api.get_experiment(project['id'],experiment['id'])['analysis_result']['target_assay']=='T2'

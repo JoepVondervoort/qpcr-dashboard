@@ -30,7 +30,7 @@ from backend.qpcr_engine.comparisons import FAMILIES, all_controls, plan_compari
 from backend.qpcr_engine.concentrations import infer_concentration
 from backend.qpcr_engine.confirmation import Reading, reading_of, waiting_reason, with_open_questions
 from backend.qpcr_engine.contexts import mark_for_review, requires_review
-from backend.qpcr_engine.statistics import holm
+from backend.qpcr_engine.statistics import correct_together
 from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, name_checks, quality_flag_id, replicate_questions
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
 from backend.qpcr_engine.excel_export import MIME_TYPE, Export, MissingPackage, workbook_bytes
@@ -825,15 +825,9 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
             failures.append({"target_assay": target, "reason": str(error)})
     if not summaries:
         raise HTTPException(status_code=422, detail="No target could be normalized. " + "; ".join(f"{f['target_assay']}: {f['reason']}" for f in failures))
-    # All target-versus-control contrasts in this batch form one declared family.
-    planned_per_failed_target = max((len(r["statistics"]["comparisons"]) for r in summaries), default=0)
-    contrasts = [c for r in summaries for c in r["statistics"]["comparisons"]]
-    pvalues = [c["p_value"] if c["status"] == "tested" else 1.0 for c in contrasts]
-    pvalues += [1.0] * (planned_per_failed_target * len(failures))
-    adjusted = holm(pvalues)
-    for contrast, adjusted_p in zip(contrasts, adjusted):
-        if contrast["status"] == "tested":
-            contrast["adjusted_p_value"] = adjusted_p
+    summaries = correct_together(summaries)
+    per_gene = [len(r["statistics"]["comparisons"]) for r in summaries]
+    planned = sum(per_gene) + max(per_gene) * len(failures)
     batch_id = str(uuid.uuid4())
     annotations = resolved_sample_metadata(records, payload.sample_metadata or experiment["sample_metadata"])
     with get_db() as conn:
@@ -843,8 +837,8 @@ def analyze_batch(project_id: str, experiment_id: str, payload: BatchAnalysisReq
                 batch_errors=failures, exclusion_reasons=payload.exclusion_reasons,
                 sample_metadata=annotations)
             statistics = summary["statistics"]
-            statistics["family"] = f"All comparisons of every gene in this calculation {FAMILIES[summary['baseline_matching']]} (one run)"
-            statistics["batch_planned_comparison_count"] = len(pvalues)
+            statistics["family"] = f"All tested comparisons of every gene in this calculation {FAMILIES[summary['baseline_matching']]} (one run)"
+            statistics["batch_planned_comparison_count"] = planned
             statistics["adjustment"] = "Holm across all targets in this batch"
             settings = payload.model_dump()
             settings["target_assay"] = summary["target_assay"]

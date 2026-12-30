@@ -40,6 +40,6 @@ const against=(method:string)=>method==='paired'?'the control culture of the sam
 /** The marks as drawn, with the tests they come from. */
 export function significanceLegend(entries:Evidence[],marks:string[]):string {
  if(!marks.length)return ''
- const tests=[...new Set(entries.map(({method,planned})=>`${TEST_NAME[method]??method} on ΔCt against ${against(method)}, two-sided${planned>1?`, Holm-corrected for ${planned} comparisons`:''}${method==='welch'?'; all cultures come from one experiment':''}`))].join('. ')
+ const tests=[...new Set(entries.map(({method,corrected})=>`${TEST_NAME[method]??method} on ΔCt against ${against(method)}, two-sided${corrected>1?`, Holm-corrected for ${corrected} comparisons`:''}${method==='welch'?'; all cultures come from one experiment':''}`))].join('. ')
  return `${marks.some(isStars)?`${STAR_KEY}. `:'P-values: '}${tests}.`
 }

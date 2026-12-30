@@ -373,9 +373,9 @@ def test_each_calculation_keeps_its_own_correction_and_time():
     first, second = records(), records(target="IL6")
     rows = [*first, *(r for r in second if r["assay"] == "IL6")]
 
-    def saved(own, batch, planned, minute):
+    def saved(own, batch, corrected, minute):
         result = calculate(own, statistics_method="welch")
-        return {**result, "batch_id": batch, "created_at": f"2026-12-29T12:{minute}:03+00:00", "statistics": {**result["statistics"], "batch_planned_comparison_count": planned}}
+        return {**result, "batch_id": batch, "created_at": f"2026-12-29T12:{minute}:03+00:00", "statistics": {**result["statistics"], "corrected_comparison_count": corrected}}
     lines = settings(export([saved(first, "b1", 4, 10), saved(second, "b2", 2, 20)], rows))
     assert len(lines["Significance test"]) == 2
     assert any(line.startswith("LUC: ") and "for 4 comparisons" in line for line in lines["Significance test"])
@@ -386,6 +386,19 @@ def test_each_calculation_keeps_its_own_correction_and_time():
     assert sorted(line[:5] for line in alike) == ["IL6: ", "LUC: "] and all("for 1 comparison." in line for line in alike)
     together = settings(export([saved(first, "b1", 4, 10), saved(second, "b1", 4, 10)], rows))
     assert len(together["Significance test"]) == 1 and together["Calculated"] == ["2026-12-29 12:10 UTC"]
+
+
+def test_the_correction_is_described_as_it_was_done():
+    rows = records()
+    result = calculate(rows, statistics_method="welch")
+
+    def test_line(**counts):
+        kept = {k: v for k, v in result["statistics"].items() if k != "corrected_comparison_count"}
+        return settings(export([{**result, "statistics": {**kept, **counts}}], rows))["Significance test"][0]
+    # Results of earlier versions were corrected for the untested comparisons as well.
+    assert "for 8 comparisons" in test_line(batch_planned_comparison_count=8)
+    assert "for 2 comparisons" in test_line(batch_planned_comparison_count=8, corrected_comparison_count=2)
+    assert "No comparison could be tested" in test_line(batch_planned_comparison_count=8, corrected_comparison_count=0)
 
 
 def test_the_summary_also_says_that_the_app_has_another_number():

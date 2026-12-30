@@ -395,7 +395,7 @@ fold-change threshold and the exclusion of whole cultures are under **Advanced s
 
 Condition summaries, figures and tests keep doses separate, including
 when their condition or series labels are otherwise identical. Holm correction
-still covers the complete declared family across concentrations and target genes.
+still covers all tested comparisons across concentrations and target genes.
 Exports retain each sample's concentration and the controls actually used. Older
 saved results that used one shared control across doses are marked out of date;
 recalculating creates a new version and leaves the historical calculation intact. The same
@@ -680,8 +680,10 @@ the answer takes the p-values away until you confirm again, and so do plates tha
 - Both tests are two-sided and use ΔCt, not fold change, because ΔCt is on a log scale. The unit is the
   culture: its qPCR wells are averaged first and never count as replicates.
 - Holm's correction takes into account how many comparisons were made: every gene and condition
-  that was calculated together in one run. A comparison that could not be tested still counts,
-  which is cautious. Separate runs and calculations are not corrected together.
+  that was tested in the same calculation of one run. A comparison that could not be tested, for example
+  because the gene has no Ct in the control, does not count. Results from before version 0.2.0 counted
+  those too, and say so; calculate again for the new correction. Separate runs and calculations are not
+  corrected together.
 - When all cultures come from one experiment, a p-value says how clear the difference is in that
   experiment, not whether it returns when you repeat it. The legend says so.
 - With two cultures per condition a test is possible but exploratory, and normality cannot be checked.

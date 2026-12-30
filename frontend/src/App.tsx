@@ -19,6 +19,7 @@ import {ExperimentLibrary} from './ExperimentLibrary'
 import {SampleMappingPanel} from './SampleMappingPanel'
 import {GeneExplorer} from './GeneExplorer'
 import {HistoryPanel} from './HistoryPanel'
+import {calculationKey,type VersionEntry} from './historyGroups'
 import {ExcelDownload} from './ExcelDownload'
 import {NormalizationStep} from './NormalizationStep'
 import {PlateCheck} from './PlateCheck'
@@ -105,7 +106,8 @@ function App() {
   const [statisticsMethod, setStatisticsMethod] = useState('descriptive')
   const [assumptionsConfirmed, setAssumptionsConfirmed] = useState(false)
   const [versions, setVersions] = useState<{id: string; created_at: string; result: AnalysisResult}[]>([])
-  const [historicalResult, setHistoricalResult] = useState<AnalysisResult | null>(null)
+  const [historicalEntry, setHistoricalEntry] = useState<VersionEntry | null>(null)
+  const historicalResult = historicalEntry?.result ?? null
   const [selectedStatistics, setSelectedStatistics] = useState<AnalysisResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [typeBusy, setTypeBusy] = useState(false)
@@ -123,7 +125,7 @@ function App() {
     if(restore)delete setupDrafts.current[draftKey]
     setSelectedRunId(runId)
     const saved = experiment.analysis_result?.run_id === runId ? experiment.analysis_result : history.find(v=>v.result.run_id===runId)?.result??null
-    setHistoricalResult(null)
+    setHistoricalEntry(null)
     const records = (experiment.raw_records ?? []).filter(r => r.run_id === runId)
     const samples = [...new Set(records.map(r => r.sample))].filter(name => name !== UNASSIGNED_SAMPLE)
     const controls = experiment.sample_instances ? samples.filter(name=>sampleAnnotation(experiment.sample_instances,runId,name).role==='technical_control') : saved?.technical_control_samples ?? samples.filter(name => sampleAnnotation(experiment.sample_instances,runId,name).role === 'technical_control' || (!experiment.sample_instances&&experiment.sample_roles?.[name] === 'technical_control'))
@@ -244,7 +246,7 @@ function App() {
           landingTab.current = null
           setSampleMetadata(value.sample_metadata ?? {})
           setSampleInstances(value.sample_instances ?? {})
-          setHistoricalResult(null)
+          setHistoricalEntry(null)
           configureRun(value, value.analysis_result?.run_id ?? value.parsed_summary?.runs?.[0]?.id ?? '')
         }
       })
@@ -336,7 +338,7 @@ function App() {
     // them in the panel to be imported twice.
     await loadProjects()
     setSelectedProjectId(projectId)
-    setHistoricalResult(null)
+    setHistoricalEntry(null)
     setVersions([])
     setSelectedExperimentId(result.id)
     // A new import starts where the scientist can check how the workbench read the plate.
@@ -509,7 +511,7 @@ function App() {
     const result=await apiFetch<{errors:{run_id?:string;target_assay?:string;reason:string}[];runs_rebuilt:number}>(`${path}/rebuild`,{method:'POST'})
     const value=await apiFetch<Experiment>(path)
     const history=await apiFetch<{id:string;created_at:string;result:AnalysisResult}[]>(`${path}/analyses`)
-    applyExperiment(value);setHistoricalResult(null);setVersions(history);setSelectedStatistics(null);void loadProjects()
+    applyExperiment(value);setHistoricalEntry(null);setVersions(history);setSelectedStatistics(null);void loadProjects()
     if(!draftDirty){const saved=history.find(v=>v.result.run_id===selectedRunId)?.result;if(saved)setSampleGroups(saved.sample_groups??{})}
     setStatus(`Recalculated ${result.runs_rebuilt} run(s).`)
     return result
@@ -554,7 +556,7 @@ function App() {
       setSelectedStatistics(result)
       shouldScrollToResults.current = true
       setDetail((current) => (current ? { ...current, analysis_result: result } : current))
-      setHistoricalResult(null)
+      setHistoricalEntry(null)
       setStatus(`Expression saved: ${completed} target gene(s) in ${selectedRun.name}.`)
       try {
         setVersions(await apiFetch(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/analyses`))
@@ -656,8 +658,7 @@ function App() {
   const onResults = activeTab === 'dashboard' || activeTab === 'genes'
   const hasResults = versions.length > 0 || Boolean(analysisResult)
   // While a saved calculation from History is on screen, the Excel file holds that calculation.
-  const shownKey = historicalResult?.batch_id ?? historicalResult?.analysis_id
-  const shownCalculation = shownKey ? {key: shownKey, savedAt: historicalResult?.created_at ?? ''} : undefined
+  const shownCalculation = historicalEntry ? {key: calculationKey(historicalEntry), savedAt: historicalEntry.created_at} : undefined
 
   return (
     <div className={`app-shell ${uploadOpen?'upload-open':''}`}>
@@ -679,8 +680,8 @@ function App() {
         {page!=='experiment'&&backendIssue&&<p className="analysis-error" role="alert">{backendIssue}</p>}
         {/* Always mounted, so screen readers announce the notice when it appears. */}
         <div className="library-notice" role="status" aria-live="polite">{page==='library'&&libraryNotice&&<div className="status-bar"><span>{libraryNotice}</span><button className="icon-button" aria-label="Dismiss update" onClick={()=>setLibraryNotice('')}>×</button></div>}</div>
-        {page==='library'&&<ExperimentLibrary projects={projects} loading={libraryLoading} error={libraryError} onRetry={()=>{void loadProjects();void checkBackend()}} onUpload={openUpload} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalResult(null);setPage('experiment');setActiveTab('dashboard')}}/>}
-        {page==='genes'&&<GeneExplorer projects={projects} loading={libraryLoading} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalResult(null);setPage('experiment');setActiveTab('dashboard')}}/>}
+        {page==='library'&&<ExperimentLibrary projects={projects} loading={libraryLoading} error={libraryError} onRetry={()=>{void loadProjects();void checkBackend()}} onUpload={openUpload} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalEntry(null);setPage('experiment');setActiveTab('dashboard')}}/>}
+        {page==='genes'&&<GeneExplorer projects={projects} loading={libraryLoading} onOpen={(project,experiment)=>{setStatus('');if(experiment!==activeExperimentId)setVersions([]);setSelectedProjectId(project);setSelectedExperimentId(experiment);setHistoricalEntry(null);setPage('experiment');setActiveTab('dashboard')}}/>}
         <div className="experiment-workspace" hidden={page!=='experiment'}>
         <nav className="breadcrumb" aria-label="Breadcrumb"><button className="back-library" onClick={()=>showPage('library')}>← All experiments</button><span>{selectedProject?.name ?? 'qPCR results'}</span></nav>
         <header className="topbar">
@@ -717,13 +718,13 @@ function App() {
         {selectedExperiment && loaded && <div hidden={activeTab !== 'dashboard'&&activeTab !== 'genes'}>
           <Dashboard allGenes={activeTab==='genes'} plateChecks={plateChecks} key={selectedExperiment.id} experiment={selectedExperiment} versions={versions} currentResult={analysisResult}
             referenceAssays={analysisConfig.referenceAssays} annotations={sampleInstances} onQuality={saveQuality} onPreview={previewQuality} onRebuild={rebuildAnalyses} draftDirty={draftDirty}
-            onSetup={run=>{if(run)selectRun(run);setActiveTab('samples')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalResult(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
+            onSetup={run=>{if(run)selectRun(run);setActiveTab('samples')}} onSamples={()=>setActiveTab('samples')} onLayout={()=>setActiveTab('layout')} onStabilityGenes={genes=>saveAnalysisType('reference_stability',genes)} snapshot={historicalResult} onClearSnapshot={()=>setHistoricalEntry(null)} onStatistics={result=>{setSelectedStatistics(result);setActiveTab('statistics')}} />
         </div>}
         {selectedExperiment&&loaded&&activeTab==='plate'&&<PlateCheck key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} initialRun={selectedRunId} onLayout={()=>setActiveTab('layout')} onSamples={()=>setActiveTab('samples')}/>}
         {activeTab === 'statistics' && <StatisticsView analyses={[...(analysisResult?[analysisResult]:[]),...versions.map(v=>v.result)]} runs={runs} selected={selectedStatistics??analysisResult} onSelect={setSelectedStatistics} currentRevision={selectedExperiment?.context_revision??0}/>}
         {activeTab === 'history' && <HistoryPanel experiment={selectedExperiment?.name??''} versions={versions} runs={runs} exportPath={`${API_ROOT}${exportPath}`}
           latestCsv={analysisResult&&!historicalResult?{href:`${API_ROOT}${exportPath}/export.csv`,label:`Latest result CSV · ${analysisResult.target_assay}`}:undefined}
-          onOpen={entry=>{selectRun(entry.result.run_id);setHistoricalResult(entry.result);setActiveTab('dashboard')}}/>}
+          onOpen={entry=>{selectRun(entry.result.run_id);setHistoricalEntry(entry);setActiveTab('dashboard')}}/>}
         {selectedExperiment && loaded && inSetup && <section className="setup-flow" aria-label="Set up analysis">
           <ol className="stepper">{setupSteps.map(([step,label],index)=><li key={step}><button aria-label={label} aria-current={activeTab===step||activeTab==='layout'&&step==='samples'?'step':undefined} disabled={index>setupIndex||layoutDirty||mappingDirty&&step!=='samples'||Boolean(designDraft)&&step!=='setup'} onClick={()=>openSetupStep(step)}><span aria-hidden="true">{index+1}</span>{label}</button></li>)}</ol>
           {activeTab==='layout'&&<div className="setup-step">

@@ -7,12 +7,12 @@ from __future__ import annotations
 
 from collections import Counter
 from io import BytesIO
-from itertools import groupby
+from itertools import count, groupby
 import math
 from typing import Any, NamedTuple
 
-from .export_rows import TOLERANCE, CultureRow, Steps, SummaryRow, calculate, culture_rows, differs, natural, summary_rows
-from .export_settings import Line, file_lines, reading_lines, run_lines
+from .export_rows import TOLERANCE, UNKNOWN, CultureRow, Steps, SummaryRow, calculate, culture_rows, differs, natural, reasons_to_check, summary_rows
+from .export_settings import Line, empty_run_lines, file_lines, reading_lines, run_lines
 
 Record = dict[str, Any]
 
@@ -21,6 +21,7 @@ _LONGEST_TEXT = 32767  # Excel's limit for one cell.
 _NARROWEST, _WIDEST = 11, 48  # Characters, for columns that are as wide as their longest text.
 _WIDE_LETTERS = 1.1  # Excel counts a column in digits; capitals are wider.
 _ROUNDS_TO_ZERO = .005  # In the two decimals of the file.
+_SMALL, _SCIENTIFIC = .01, "0.00E+00"
 _CT, _INPUT_BLUE, _APP_GREY, _RULE, _HEADER_FILL, _CHANGED_FILL = "0.00", "#1D4ED8", "#6B7280", "#9CA3AF", "#F3F4F6", "#FDE68A"
 _STEPS_DIFFER = "These steps do not give the fold change of the app. Recalculate this run before you rely on it."
 
@@ -39,6 +40,12 @@ class Export(NamedTuple):
     splits: list[Record]
     version: str
     exported_at: str
+    # One saved calculation, instead of the current results of every run.
+    from_history: bool = False
+    # Results, by run and gene, for which the app has something newer.
+    replaced: frozenset[tuple[str, str]] = frozenset()
+    # The genes measured in each run, to name those without a result.
+    genes: dict[str, list[str]] = {}
 
 
 class Column(NamedTuple):
@@ -62,7 +69,8 @@ def _fold_format(value: float | None) -> str:
         return _CT
     # Rounded first, so that 0.9999999 is written as 1.00 and not as 1.000.
     shown = float(f"{value:.3g}")
-    return "0" if shown >= 100 else "0.0" if shown >= 10 else "0.00" if shown >= 1 else "0.000" if shown >= .1 else "0.0000" if shown >= .01 else "0.00E+00"
+    # From 1 up, the format follows the value when someone changes a Ct in the file.
+    return "[>=100]0;[>=10]0.0;0.00" if shown >= 1 else "0.000" if shown >= .1 else "0.0000" if shown >= _SMALL else _SCIENTIFIC
 
 
 def _formula(text: str, value: float | None, number: str = _CT) -> Cell | None:
@@ -114,6 +122,12 @@ def _without_minus_zero(writer: _Writer, sheet: Any, letter: str, last: int) -> 
                                                           "format": writer.book.add_format({"num_format": "0.00;0.00"})})
 
 
+def _small_fold_changes(writer: _Writer, sheet: Any, letters: list[str], last: int) -> None:
+    """Two decimals would show 0.00 when someone changes a Ct in the file and little is left."""
+    for letter in letters:
+        sheet.conditional_format(f"{letter}2:{letter}{last}", {"type": "cell", "criteria": "less than", "value": _SMALL, "format": writer.book.add_format({"num_format": _SCIENTIFIC})})
+
+
 def _letters(columns: list[Column]) -> dict[Any, str]:
     from xlsxwriter.utility import xl_col_to_name
     return {column.key: xl_col_to_name(index) for index, column in enumerate(columns)}
@@ -128,23 +142,23 @@ def _areas(letter: str, numbers: list[int]) -> str:
 
 # --- Replicates -----------------------------------------------------------------------------------------------
 
-def _culture_columns(rows: list[CultureRow]) -> list[Column]:
+def _culture_columns(rows: list[CultureRow], several_runs: bool) -> list[Column]:
     references = list(dict.fromkeys(gene.gene for row in rows for gene in row.references))
     wells = {None: max(len(row.target.values) for row in rows),
              **{name: max(len(gene.values) for row in rows for gene in row.references if gene.gene == name) for name in references}}
 
     def gene_columns(gene: str | None) -> list[Column]:
-        title = gene or "Target"
+        title = "Target" if gene is None else f"{gene} (gene)" if gene.casefold() in ("target", "reference") else gene
         return [Column(("wells", gene), f"{title} wells"), *(Column(("ct", gene, n), f"{title} Ct {n + 1}", 8) for n in range(max(1, wells[gene]))),
                 Column(("mean", gene), f"{title} mean Ct", 9)]
-    return [Column("gene", "Gene"), *_run_column([row.run for row in rows]), Column("condition", "Condition"), Column("culture", "Culture"), Column("against", "Compared with"),
+    return [Column("gene", "Gene"), *_run_column(several_runs), Column("condition", "Condition"), Column("culture", "Culture"), Column("against", "Compared with"),
             *gene_columns(None), *(column for gene in references for column in gene_columns(gene)),
             Column("reference", "Reference mean Ct", 10), Column("delta", "ΔCt", 8), Column("control", "Control ΔCt", 9), Column("ddct", "ΔΔCt", 8),
             Column("fold", "Fold change", 10), Column("log2", "log2 fold change", 10), Column("app", "log2 fold change in the app", 13), Column("note", "Note", 60)]
 
 
-def _run_column(runs: list[str]) -> list[Column]:
-    return [Column("run", "Run")] if len(set(runs)) > 1 else []
+def _run_column(several_runs: bool) -> list[Column]:
+    return [Column("run", "Run")] if several_runs else []
 
 
 def _culture_cells(row: CultureRow, steps: Steps, number: int, at: dict[Any, str], row_of: dict[tuple[str, str, str], int]) -> dict[Any, Cell | None]:
@@ -153,7 +167,7 @@ def _culture_cells(row: CultureRow, steps: Steps, number: int, at: dict[Any, str
         return {("wells", key): Cell(gene.wells), **{("ct", key, n): Cell(value, number=_CT, color=_INPUT_BLUE) for n, value in enumerate(gene.values)},
                 ("mean", key): _formula(f"AVERAGE({at[cts[0]]}{number}:{at[cts[-1]]}{number})", average)}
     here = {key: f"{letter}{number}" for key, letter in at.items()}
-    controls = [row_of[(row.gene, row.run, name)] for name in row.controls if (row.gene, row.run, name) in row_of]
+    controls = [row_of[(row.gene, row.run_id, name)] for name in row.controls if (row.gene, row.run_id, name) in row_of]
     notes = [*([_STEPS_DIFFER] if differs(steps, row) else []), *row.notes]
     return {"gene": Cell(row.gene), "run": Cell(row.run), "condition": Cell(row.condition), "culture": Cell(row.culture), "against": Cell(row.against),
             **gene_cells(row.target, None, steps.target_mean),
@@ -169,8 +183,8 @@ def _culture_cells(row: CultureRow, steps: Steps, number: int, at: dict[Any, str
 
 # --- Summary --------------------------------------------------------------------------------------------------
 
-def _summary_columns(rows: list[SummaryRow]) -> list[Column]:
-    return [Column("gene", "Gene"), *_run_column([row.run for row in rows]), Column("condition", "Condition"), Column("against", "Compared with"), Column("n", "Cultures (n)", 9),
+def _summary_columns(several_runs: bool) -> list[Column]:
+    return [Column("gene", "Gene"), *_run_column(several_runs), Column("condition", "Condition"), Column("against", "Compared with"), Column("n", "Cultures (n)", 9),
             Column("fold", "Fold change", 10), Column("low", "Fold change - 1 SD", 11), Column("high", "Fold change + 1 SD", 11),
             Column("log2", "log2 fold change", 10), Column("sd", "SD of log2 fold change", 11), Column("p", "p-value (from the app)", 11),
             Column("adjusted", "Adjusted p-value (from the app)", 13), Column("test", "Significance test"), Column("note", "Note", 60)]
@@ -205,16 +219,21 @@ class _Block(NamedTuple):
 
 
 def _run_names(runs: list[Record]) -> dict[str, str]:
-    """Runs can have the same name; here each needs its own."""
-    count = Counter(run["name"] for run in runs)
-    return {run["id"]: run["name"] if count[run["name"]] == 1 else f"{run['name']} ({number})" for number, run in enumerate(runs, start=1)}
+    """Runs can have the same name; here each gets a name that no other run has."""
+    shared = Counter(run["name"] for run in runs)
+    names: dict[str, str] = {}
+    for run in runs:
+        taken = {*shared, *names.values()}
+        numbered = (f"{run['name']} ({number})" for number in count(1))
+        names = {**names, run["id"]: run["name"] if shared[run["name"]] == 1 else next(name for name in numbered if name not in taken)}
+    return names
 
 
 def _blocks(export: Export) -> list[_Block]:
     names = _run_names(export.runs)
     places = list(names)
-    results = sorted(export.results, key=lambda r: (natural(r["target_assay"]), places.index(r["run_id"]) if r["run_id"] in places else len(places)))
-    found = [(result, names.get(result["run_id"], result["run_id"])) for result in results]
+    results = sorted(export.results, key=lambda r: (natural(r["target_assay"]), places.index(r.get("run_id")) if r.get("run_id") in places else len(places)))
+    found = [(result, names.get(result.get("run_id")) or result.get("run_id") or UNKNOWN) for result in results]
     return [_Block(result, run, rows, calculate(rows)) for result, run in found for rows in [culture_rows(result, export.records, run)]]
 
 
@@ -222,31 +241,33 @@ def _starts(genes: list[str]) -> list[bool]:
     return [index == 0 or gene != genes[index - 1] for index, gene in enumerate(genes)]
 
 
-def _write_replicates(writer: _Writer, sheet: Any, cultures: list[CultureRow], steps: list[Steps]) -> dict[Any, str]:
+def _write_replicates(writer: _Writer, sheet: Any, cultures: list[CultureRow], steps: list[Steps], several_runs: bool) -> dict[Any, str]:
     """Writes the sheet and returns the letter of each column."""
-    columns = _culture_columns(cultures)
-    at, row_of = _letters(columns), {(row.gene, row.run, row.culture): number for number, row in enumerate(cultures, start=2)}
+    columns = _culture_columns(cultures, several_runs)
+    at, row_of = _letters(columns), {(row.gene, row.run_id, row.culture): number for number, row in enumerate(cultures, start=2)}
     cells = [_culture_cells(row, step, number, at, row_of) for number, (row, step) in enumerate(zip(cultures, steps), start=2)]
     writer.table(sheet, columns, cells, _starts([row.gene for row in cultures]), [c.key for c in columns].index("culture") + 1)
     sheet.conditional_format(f"{at['fold']}2:{at['log2']}{len(cultures) + 1}", {
         "type": "formula", "criteria": f"=ABS(${at['log2']}2-${at['app']}2)>{TOLERANCE:f}", "format": writer.book.add_format({"bg_color": _CHANGED_FILL})})
     for key in ("ddct", "log2", "app"):
         _without_minus_zero(writer, sheet, at[key], len(cultures) + 1)
+    _small_fold_changes(writer, sheet, [at["fold"]], len(cultures) + 1)
     return at
 
 
-def _write_summary(writer: _Writer, sheet: Any, conditions: list[SummaryRow], cultures: list[CultureRow], steps: list[Steps], log2_letter: str) -> None:
-    columns = _summary_columns(conditions)
+def _write_summary(writer: _Writer, sheet: Any, conditions: list[SummaryRow], cultures: list[CultureRow], steps: list[Steps], log2_letter: str, several_runs: bool) -> None:
+    columns = _summary_columns(several_runs)
     at = _letters(columns)
-    placed = {(row.gene, row.run, row.culture): (number, step.log2) for number, (row, step) in enumerate(zip(cultures, steps), start=2)}
+    placed = {(row.gene, row.run_id, row.culture): (number, step.log2) for number, (row, step) in enumerate(zip(cultures, steps), start=2)}
 
     def cells(row: SummaryRow, number: int) -> dict[Any, Cell | None]:
-        own = [placed[(row.gene, row.run, culture)] for culture in row.cultures]
+        own = [placed[(row.gene, row.run_id, culture)] for culture in row.cultures]
         source = ",".join(f"Replicates!{area}" for area in _areas(log2_letter, [line for line, _ in own]).split(","))
         return _summary_cells(row, [value for _, value in own if value is not None], number, at, source)
     writer.table(sheet, columns, [cells(row, number) for number, row in enumerate(conditions, start=2)], _starts([row.gene for row in conditions]),
                  [c.key for c in columns].index("condition") + 1)
     _without_minus_zero(writer, sheet, at["log2"], len(conditions) + 1)
+    _small_fold_changes(writer, sheet, [at[key] for key in ("fold", "low", "high")], len(conditions) + 1)
     sheet.autofilter(0, 0, len(conditions), len(columns) - 1)
 
 
@@ -267,15 +288,22 @@ def _check(cultures: list[CultureRow], steps: list[Steps], at: dict[Any, str]) -
     """Counts the cultures whose fold change is no longer the one of the app."""
     last = len(cultures) + 1
     difference = f"Replicates!{at['log2']}2:{at['log2']}{last}-Replicates!{at['app']}2:{at['app']}{last}"
-    return Line("Rows that differ from the app"), Cell(sum(differs(step, row) for row, step in zip(cultures, steps)), f"=SUMPRODUCT((ABS({difference})>{TOLERANCE:f})*1)", "0")
+    found = sum(abs((step.log2 or 0) - (row.app_log2 or 0)) > TOLERANCE for row, step in zip(cultures, steps))
+    return Line("Rows that differ from the app"), Cell(found, f"=SUMPRODUCT((ABS({difference})>{TOLERANCE:f})*1)", "0")
 
 
 def _settings(export: Export, blocks: list[_Block]) -> list[Line]:
-    runs = [(run, [block for block in blocks if block.result["run_id"] == run]) for run in _run_names(export.runs)]
-    known = {run for run, _ in runs}
-    found = [*(own for _, own in runs if own), *([block] for block in blocks if block.result["run_id"] not in known)]
-    return [line for own in found
-            for line in run_lines(own[0].run, [b.result for b in own], [row for b in own for row in b.cultures], export.records, export.revision)]
+    names = _run_names(export.runs)
+    with_results = {run: [block for block in blocks if block.result.get("run_id") == run] for run in dict.fromkeys([*names, *(b.result.get("run_id") for b in blocks)])}
+    # Results of the first versions can lack their run: then no run can be called empty.
+    show_empty = not export.from_history and all(run in names for run, own in with_results.items() if own)
+
+    def lines(run: str, own: list[_Block]) -> list[Line]:
+        if not own:
+            return empty_run_lines(names[run]) if show_empty else []
+        measured = [] if export.from_history else export.genes.get(run, [])
+        return run_lines(own[0].run, [b.result for b in own], [row for b in own for row in b.cultures], export.records, export.revision, export.replaced, measured)
+    return [line for run, own in with_results.items() for line in lines(run, own)]
 
 
 def workbook_bytes(export: Export) -> bytes:
@@ -287,15 +315,16 @@ def workbook_bytes(export: Export) -> bytes:
                              "The window where the workbench runs shows the command that updates it.") from error
     blocks = _blocks(export)
     cultures, steps = [row for b in blocks for row in b.cultures], [step for b in blocks for step in b.steps]
-    conditions = [row for b in blocks for row in summary_rows(b.result, b.cultures, export.revision, export.splits)]
+    conditions = [row for b in blocks for row in summary_rows(b.result, b.cultures, b.steps, reasons_to_check(b.result, export.revision, export.replaced), export.splits)]
+    several_runs = len({*(run["id"] for run in export.runs), *(b.result.get("run_id") for b in blocks)}) > 1
     output = BytesIO()
     with xlsxwriter.Workbook(output, {"in_memory": True}) as book:
         book.set_properties({"title": export.name, "comments": f"Created with the qPCR Analysis Workbench {export.version}"})
         writer = _Writer(book)
         summary, replicates, settings = (book.add_worksheet(name) for name in ("Summary", "Replicates", "Settings"))
-        at = _write_replicates(writer, replicates, cultures, steps)
-        _write_summary(writer, summary, conditions, cultures, steps, at["log2"])
+        at = _write_replicates(writer, replicates, cultures, steps, several_runs)
+        _write_summary(writer, summary, conditions, cultures, steps, at["log2"], several_runs)
         lines = [(line, Cell(line.value)) for line in [*_settings(export, blocks), *reading_lines()]]
-        about = [(line, Cell(line.value)) for line in file_lines(export.name, export.files, export.version, export.exported_at)]
+        about = [(line, Cell(line.value)) for line in file_lines(export.name, export.files, export.version, export.exported_at, export.from_history)]
         _write_settings(writer, settings, [*about, _check(cultures, steps, at), *lines])
     return output.getvalue()

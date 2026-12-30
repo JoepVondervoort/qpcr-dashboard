@@ -1,9 +1,9 @@
 """The Settings sheet of the Excel export: how the numbers were made, in words."""
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
-from .export_rows import OUT_OF_DATE, CultureRow, is_out_of_date, natural
+from .export_rows import REPLACED, CultureRow, natural, reasons_to_check
 from .review import measurement_id
 
 Record = dict[str, Any]
@@ -17,6 +17,7 @@ HOW_TO_READ = [
     ("Colours", "Blue: Ct values from your file. Black: formulas. Grey: fixed values from the app, namely the p-values and the log2 fold change to compare with."),
     ("Changing a value", "Change or remove a Ct and every fold change that uses it follows, also when the Ct belongs to a control. "
                          "Rows that then differ from the app turn yellow. P-values do not change: recalculate in the app for those."),
+    ("Leaving out a culture", "Clear its cells from ΔCt to log2 fold change. Without any Ct, its formulas and those that use it as a control show #DIV/0! instead."),
     ("Sorting", "Do not sort the Replicates sheet: Control ΔCt points to the rows of the control cultures. Filtering is safe, and so is sorting the Summary sheet."),
 ]
 
@@ -46,8 +47,9 @@ def _time(value: str | None) -> str:
     return f"{value[:10]} {value[11:16]} UTC" if value and len(value) >= 16 else value or "unknown"
 
 
-def file_lines(name: str, files: list[str], version: str, exported_at: str) -> list[Line]:
-    return [Line("This file", heading=True), Line("Experiment", name), Line("Source files", ", ".join(files) or "unknown"),
+def file_lines(name: str, files: list[str], version: str, exported_at: str, from_history: bool) -> list[Line]:
+    contents = "One calculation from History, which can be older than what the app shows now." if from_history else "The current results of the experiment."
+    return [Line("This file", heading=True), Line("Experiment", name), Line("Contents", contents), Line("Source files", ", ".join(files) or "unknown"),
             Line("Exported", _time(exported_at)), Line("Workbench version", version)]
 
 
@@ -56,12 +58,36 @@ def reading_lines() -> list[Line]:
             Line("What the columns mean", heading=True), *(Line(*item) for item in COLUMNS)]
 
 
-def _statistics(result: Result) -> str:
+def _per_gene(label: str, results: list[Result], describe: Callable[[Result], tuple[str, str]]) -> list[Line]:
+    """One line for the genes that share a text and its origin; it names them unless every gene does.
+
+    describe gives the text, and the calculation it belongs to when equal texts of two calculations are not the same.
+    """
+    found = [(result["target_assay"], describe(result)) for result in results]
+    shared = {what: ", ".join(gene for gene, other in found if other == what) for _, what in found}
+    return [Line(label, text if len(shared) == 1 else f"{genes}: {text}") for (text, _), genes in shared.items()]
+
+
+def _calculated(result: Result, results: list[Result]) -> str:
+    """When the calculation of this result was finished: genes that were calculated together share one time."""
+    batch = result.get("batch_id")
+    return _time(max((r.get("created_at") or "" for r in results if r is result or batch and r.get("batch_id") == batch), default=""))
+
+
+def _status(result: Result, revision: int, replaced: frozenset[tuple[str, str]]) -> str:
+    reasons = reasons_to_check(result, revision, replaced)
+    advice = [] if set(reasons) <= {REPLACED} else ["Recalculate in the app and export again."]
+    return " ".join([*reasons, *advice]) or "Up to date with the experiment when it was exported."
+
+
+def _statistics(result: Result) -> tuple[str, str]:
+    """The test, and the calculation whose comparisons were corrected together."""
     statistics = result.get("statistics") or {}
     if statistics.get("method") != "welch":
-        return "No significance test"
+        return "No significance test", ""
     planned = statistics.get("batch_planned_comparison_count") or statistics.get("planned_comparison_count")
-    return f"Welch’s t-test on ΔCt, two-sided. Holm correction for {planned} comparisons. {statistics.get('family', '')}. {statistics.get('software', '')}".strip()
+    text = f"Welch’s t-test on ΔCt, two-sided. Holm correction for {planned} comparison{'' if planned == 1 else 's'}. {statistics.get('family', '')}. {statistics.get('software', '')}"
+    return text.strip(), result.get("batch_id") or result["target_assay"]
 
 
 def _design(result: Result) -> list[Line]:
@@ -98,27 +124,44 @@ def _control_lines(rows: list[CultureRow]) -> list[Line]:
             for condition, found in sorted(against.items(), key=lambda item: natural(item[0])) for name, genes in found.items()]
 
 
-def run_lines(run_name: str, results: list[Result], rows: list[CultureRow], records: list[Record], revision: int) -> list[Line]:
-    """The settings of one run. All its current results share them; notes and failures can differ per gene."""
-    newest = max(results, key=lambda r: r.get("created_at") or "")
-    stale = any(is_out_of_date(r, revision) for r in results)
-    warnings = list(dict.fromkeys(w for r in results for w in r.get("comparison_warnings") or []))
+def _genes_without_result(results: list[Result], measured: list[str]) -> list[Line]:
+    """Genes that failed, and measured genes that nobody calculated with the settings of these results."""
     failures = {e["target_assay"]: e["reason"] for r in results for e in r.get("batch_errors") or []}
+    known = {gene for r in results for gene in (r["target_assay"], *r["reference_assays"])}
+    reasons = {**{gene: "not calculated with the current settings of this run." for gene in measured if gene not in known}, **failures}
     calculated = {r["target_assay"] for r in results}
+    return [Line("Gene without a result", f"{gene}: {reasons[gene]}") for gene in sorted(reasons, key=natural) if gene not in calculated]
+
+
+def _without_condition(rows: list[CultureRow]) -> list[Line]:
+    names = dict.fromkeys(row.culture for row in rows if not row.condition)
+    return [Line("Not in the Summary", f"{', '.join(names)}: no condition was set.")] if names else []
+
+
+def empty_run_lines(run_name: str) -> list[Line]:
+    return [Line(f"Run: {run_name}", heading=True), Line("Status", "No results: this run is not in the file because it has not been calculated.")]
+
+
+def run_lines(run_name: str, results: list[Result], rows: list[CultureRow], records: list[Record], revision: int,
+              replaced: frozenset[tuple[str, str]], measured: list[str]) -> list[Line]:
+    """The settings of one run. Its results share them, but each gene can come from another calculation."""
+    newest = max(results, key=lambda r: r.get("created_at") or "")
+    warnings = list(dict.fromkeys(w for r in results for w in r.get("comparison_warnings") or []))
     open_findings = (newest.get("qc_summary") or {}).get("unresolved_count")
     return [
         Line(f"Run: {run_name}", heading=True),
-        Line("Status", f"{OUT_OF_DATE} Recalculate in the app and export again." if stale else "Up to date with the experiment when it was exported."),
-        Line("Calculated", _time(newest.get("created_at"))),
+        *_per_gene("Status", results, lambda r: (_status(r, revision, replaced), "")),
+        *_per_gene("Calculated", results, lambda r: (_calculated(r, results), "")),
         Line("Reference genes", ", ".join(newest["reference_assays"])),
         *_control_lines(rows),
         *(Line("To check", warning) for warning in warnings),
         *([Line("To check", f"{open_findings} quality finding{'' if open_findings == 1 else 's'} not reviewed when this was calculated.")] if open_findings else []),
-        *(Line("Gene without a result", f"{gene}: {reason}") for gene, reason in sorted(failures.items()) if gene not in calculated),
+        *_genes_without_result(results, measured),
+        *_without_condition(rows),
         *(Line("Culture left out", f"{sample}: {(newest.get('exclusion_reasons') or {}).get(sample) or 'no reason recorded'}") for sample in newest.get("excluded_samples") or []),
         *_well_lines(results, records),
         *([Line("Technical controls", f"{', '.join(newest['technical_control_samples'])} (not in the calculation)")] if newest.get("technical_control_samples") else []),
-        Line("Significance test", _statistics(newest)),
+        *_per_gene("Significance test", results, _statistics),
         *([Line("Fold-change threshold", f"{newest['hit_threshold']:g}×")] if newest.get("hit_threshold") else []),
         *_design(newest),
         Line("Method version", str(newest.get("method_version", "unknown"))),

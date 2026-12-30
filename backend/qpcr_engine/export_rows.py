@@ -20,8 +20,11 @@ Record = dict[str, Any]
 Result = dict[str, Any]
 # Differences below this are rounding, never another result.
 TOLERANCE = 1e-6
-UNKNOWN_WELLS = "not recorded"
+UNKNOWN = "not recorded"
 OUT_OF_DATE = "Out of date: the samples, design or left-out wells changed after this was calculated."
+REVISION_UNKNOWN = "Calculated by an earlier version that did not record the samples and design it used, so it can be out of date."
+DOSES_NOT_MATCHED = "Calculated by an earlier version that did not match each dose with its own control. Check the controls in the app."
+REPLACED = "Earlier calculation: the app has a newer result, or newer settings, for this gene."
 
 
 class GeneCts(NamedTuple):
@@ -33,6 +36,8 @@ class GeneCts(NamedTuple):
 
 class CultureRow(NamedTuple):
     gene: str
+    # Runs can share a name, so rows are found by run_id and shown with run.
+    run_id: str
     run: str
     condition: str
     culture: str
@@ -59,6 +64,7 @@ class Steps(NamedTuple):
 
 class SummaryRow(NamedTuple):
     gene: str
+    run_id: str
     run: str
     condition: str
     against: str
@@ -80,8 +86,12 @@ def controls_of(result: Result, row: Record) -> list[str]:
     return row.get("baseline_samples") or result.get("effective_baseline_samples") or result.get("baseline_samples") or single
 
 
-def is_out_of_date(result: Result, revision: int) -> bool:
-    return result.get("context_revision") != revision or requires_concentration_review(result)
+def reasons_to_check(result: Result, revision: int, replaced: frozenset[tuple[str, str]]) -> list[str]:
+    """Why these may not be the numbers to use now."""
+    saved = result.get("context_revision")
+    return [*([REPLACED] if (result.get("run_id", ""), result["target_assay"]) in replaced else []),
+            *([DOSES_NOT_MATCHED] if requires_concentration_review(result) else []),
+            *([] if saved == revision else [REVISION_UNKNOWN if saved is None else OUT_OF_DATE])]
 
 
 # --- wells ----------------------------------------------------------------------------------------------------
@@ -102,7 +112,8 @@ def records_by_culture(result: Result, records: list[Record]) -> dict[tuple[str,
     for record in records:
         if record.get("run_id") == result.get("run_id"):
             name = names.get(f"{record.get('sheet', '')}!{record['well']}") if names else record["sample"]
-            found[(str(name), record["assay"])].append(record)
+            if name is not None:
+                found[(str(name), record["assay"])].append(record)
     return found
 
 
@@ -116,7 +127,7 @@ def _gene_cts(gene: str, values: list[float], records: list[Record], exclusions:
     """Wells are named only while they still hold exactly the Ct values that were used."""
     used = [r for r in records if left_out_reason(r, exclusions) is None]
     known = [float(r["ct"]) for r in used] == [float(value) for value in values]
-    return GeneCts(gene, _well_text(used, several_plates) if known else UNKNOWN_WELLS, values)
+    return GeneCts(gene, _well_text(used, several_plates) if known else UNKNOWN, values)
 
 
 def _left_out(gene: str, records: list[Record], exclusions: dict[str, str]) -> list[str]:
@@ -166,7 +177,7 @@ def culture_rows(result: Result, records: list[Record], run_name: str) -> list[C
         name, against, is_control = _against(result, row)
         has_fold_change = row.get("fold_change") is not None
         notes = [*_no_fold_change(row, genes), *([f"Left out: {'; '.join(left_out)}"] if left_out else [])]
-        found.append((name, CultureRow(target, run_name, groups.get(sample, ""), sample, against, is_control, genes[0], genes[1:],
+        found.append((name, CultureRow(target, result.get("run_id", ""), run_name, groups.get(sample, ""), sample, against, is_control, genes[0], genes[1:],
                                        controls_of(result, row) if has_fold_change else [], row.get("log2fc"), notes)))
     order = sorted(found, key=lambda item: (natural(item[0]), not item[1].is_control, natural(item[1].condition), natural(item[1].culture)))
     return [row for _, row in order]
@@ -198,23 +209,37 @@ def calculate(rows: list[CultureRow]) -> list[Steps]:
 
 
 def differs(steps: Steps, row: CultureRow) -> bool:
-    return abs((steps.log2 or 0) - (row.app_log2 or 0)) > TOLERANCE
+    if steps.log2 is None or row.app_log2 is None:
+        return (steps.log2 is None) != (row.app_log2 is None)
+    return abs(steps.log2 - row.app_log2) > TOLERANCE
 
 
 # --- conditions -----------------------------------------------------------------------------------------------
 
+def _split_note(split: Record) -> str:
+    if split.get("edited"):
+        return f"{split['cultures']} culture{'' if split['cultures'] == 1 else 's'}, edited well by well, {'is' if split['cultures'] == 1 else 'are'} not confirmed yet."
+    return f"{split['cultures']} cultures × {split['wells_per_culture']} qPCR wells is assumed, not confirmed."
+
+
 def _assumed(result: Result, splits: list[Record]) -> dict[str, str]:
     """Conditions whose cultures the workbench assumed from the plate, while nobody confirmed them."""
     groups, wells = result.get("sample_groups") or {}, result.get("sample_wells") or {}
-    found = {}
-    for split in splits:
-        if split["run_id"] != result.get("run_id") or split.get("confirmed"):
-            continue
-        for culture in set(split["wells"].values()) & set(groups):
-            own = {well for well, name in split["wells"].items() if name == culture}
-            if culture not in wells or own <= {well.rpartition("!")[2] for well in wells[culture]}:
-                found[groups[culture]] = f"{split['cultures']} cultures × {split['wells_per_culture']} qPCR wells is assumed, not confirmed."
-    return found
+    in_run = [split for split in splits if split["run_id"] == result.get("run_id")]
+
+    def wells_of(culture: str, among: list[Record]) -> set[str]:
+        return {well for split in among for well, name in split["wells"].items() if name == culture}
+
+    def belongs(culture: str, split: Record) -> bool:
+        """A culture of another condition can hold a well that was moved out of this split: it belongs where most of its wells are."""
+        if max(in_run, key=lambda s: len(wells_of(culture, [s])))["sample"] != split["sample"]:
+            return False
+        if culture not in wells:
+            return True
+        saved = {well.rpartition("!")[2] for well in wells[culture]}
+        return wells_of(culture, [split]) <= saved <= wells_of(culture, in_run)
+    return {groups[culture]: _split_note(split) for split in in_run if not split.get("confirmed")
+            for culture in sorted(set(split["wells"].values()) & set(groups)) if belongs(culture, split)}
 
 
 def _control_note(result: Result, controls: list[str]) -> list[str]:
@@ -234,19 +259,29 @@ def _test(result: Result, comparison: Record | None) -> str:
     return f"Not tested: {comparison['reason'] if chosen and comparison.get('reason') else 'no significance test was chosen.'}"
 
 
-def summary_rows(result: Result, rows: list[CultureRow], revision: int, splits: list[Record]) -> list[SummaryRow]:
-    """One row per condition, in the order of its cultures."""
+def _other_in_app(members: list[tuple[CultureRow, Steps]]) -> list[str]:
+    count = sum(differs(steps, row) for row, steps in members)
+    return [f"{count} of {len(members)} cultures {'has' if count == 1 else 'have'} another fold change in the app: "
+            "recalculate this run before you rely on it."] if count else []
+
+
+def _without_result(members: list[CultureRow]) -> list[str]:
+    missing = [row for row in members if row.app_log2 is None]
+    reasons = dict.fromkeys(row.notes[0] for row in missing if row.notes)
+    return [f"{len(missing)} of {len(members)} cultures {'has' if len(missing) == 1 else 'have'} no fold change: {' '.join(reasons)}"] if missing else []
+
+
+def summary_rows(result: Result, rows: list[CultureRow], steps: list[Steps], to_check: list[str], splits: list[Record]) -> list[SummaryRow]:
+    """One row per condition, in the order of its cultures. Every row carries what there is to check about the result."""
     comparisons = {c["condition"]: c for c in (result.get("statistics") or {}).get("comparisons", [])}
     assumed, saved = _assumed(result, splits), {r["sample"]: r for r in result["samples"]}
-    stale = [OUT_OF_DATE] if is_out_of_date(result, revision) else []
     found = []
     for condition in dict.fromkeys(row.condition for row in rows if row.condition):
-        members = [row for row in rows if row.condition == condition]
-        first, missing = members[0], sum(row.app_log2 is None for row in members)
-        reasons = list(dict.fromkeys(row.notes[0] for row in members if row.app_log2 is None))
-        lost = [f"{missing} of {len(members)} cultures {'has' if missing == 1 else 'have'} no fold change: {' '.join(reasons)}"] if missing else []
-        comparison = comparisons.get(condition)
-        found.append(SummaryRow(first.gene, first.run, condition, first.against, [row.culture for row in members],
+        placed = [(row, step) for row, step in zip(rows, steps) if row.condition == condition]
+        members = [row for row, _ in placed]
+        first, comparison = members[0], comparisons.get(condition)
+        found.append(SummaryRow(first.gene, first.run_id, first.run, condition, first.against, [row.culture for row in members],
                                 (comparison or {}).get("p_value"), (comparison or {}).get("adjusted_p_value"), _test(result, comparison),
-                                [*stale, *lost, *_control_note(result, controls_of(result, saved[first.culture])), *([assumed[condition]] if condition in assumed else [])]))
+                                [*to_check, *_other_in_app(placed), *_without_result(members), *_control_note(result, controls_of(result, saved[first.culture])),
+                                 *([assumed[condition]] if condition in assumed else [])]))
     return found

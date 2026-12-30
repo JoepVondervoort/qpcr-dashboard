@@ -740,13 +740,16 @@ sheets:
   log2 fold change, the spread between cultures and, if you chose a test, the p-values.
 - **Replicates**: one row per gene and culture, with the wells, the Ct of every qPCR well and each step
   to the fold change.
-- **Settings**: reference genes, controls, what was left out and why, the test, and what each column
-  means.
+- **Settings**: reference genes, controls, what was left out and why, the test, genes and runs without
+  a result, and what each column means.
 
 Every step from Ct to fold change is a formula. Click a cell to see which cells it uses. If you change
 or remove a Ct in the file, every fold change that depends on it follows, also when the Ct belongs to a
 control. Rows that then differ from the app turn yellow, and **Settings** counts them. P-values are
 fixed values from the app: to update those, leave the well out in the app and recalculate.
+
+To leave out a whole culture in the file, clear its cells from **ΔCt** to **log2 fold change**. If you
+remove all its Cts instead, its formulas and those that use it as a control show `#DIV/0!`.
 
 Colours show where a number comes from: blue is a Ct from your file, black is a formula, grey is a fixed
 value from the app. An empty fold change always has its reason under **Note**, which also says when
@@ -758,7 +761,8 @@ Filtering is safe, and so is sorting **Summary**.
 The fold change in **Summary** is the geometric mean of the cultures, as in charts with a log₂ axis. A
 chart with a linear axis shows the ordinary mean, which is higher when cultures vary.
 
-To export an earlier calculation, choose **Excel** in its row in **History**.
+To export an earlier calculation, choose **Excel** in its row in **History**. The file says so when the
+app has a newer result for one of its genes.
 
 ### Figures
 

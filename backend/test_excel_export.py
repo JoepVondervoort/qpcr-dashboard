@@ -176,7 +176,7 @@ def test_titles_wells_and_ones_are_readable():
     assert replicates.column_dimensions[wells.column_letter].width > longest
     # A control is 1.00 in every row, although rounding makes one of them 0.9999999999999999.
     fold = next(cell for cell in summary[1] if cell.value == "Fold change").column - 1
-    assert {row[fold].number_format for row in summary.iter_rows(min_row=2) if row[2].value == "control"} == {"0.00"}
+    assert {row[fold].number_format for row in summary.iter_rows(min_row=2) if row[2].value == "control"} == {"[>=100]0;[>=10]0.0;0.00"}
 
 
 def test_without_a_test_the_file_says_why():
@@ -294,7 +294,7 @@ def test_numbers_that_no_longer_fit_the_experiment_are_marked():
     notes = {r["Condition"]: r["Note"] for r in stored(content, "Summary")}
     assert "Out of date" in notes["25 nm p21"] and "not confirmed" not in notes["25 nm p21"]
     assert "3 cultures × 4 qPCR wells is assumed, not confirmed" in notes["CMV + DOX"]
-    assert any("Out of date" in line for line in settings(content)["Status"])
+    assert any("Out of date" in line and "Recalculate" in line for line in settings(content)["Status"])
     confirmed = export([calculate(rows)], rows, splits=[{**split, "confirmed": True}])
     assert not any(r["Note"] for r in stored(confirmed, "Summary"))
 
@@ -326,6 +326,149 @@ def test_settings_tell_how_the_numbers_were_made():
     assert lines["Workbench version"] == ["1.2.3"] and lines["Source files"] == ["svh002.xls"]
     assert any("100%" in line for line in lines["Amplification efficiency"])
     assert "Fold change" in lines
+
+
+def test_runs_with_clashing_names_keep_their_own_numbers():
+    runs = {"R1": ("A", 1), "R2": ("A", 3), "R3": ("A (2)", 0)}
+    rows = {run: records(run=run, delta={"Drug": value, "Mock": 6}) for run, (_, value) in runs.items()}
+    results = [calculate(own, own={"Drug": "Mock", "Mock": "Mock"}) for own in rows.values()]
+    content = export(results, [r for own in rows.values() for r in own], runs=[{"id": run, "name": name} for run, (name, _) in runs.items()])
+    found = [r for r in Sheets(content).rows("Summary") if r["Condition"] == "Drug"]
+    assert len({r["Run"] for r in found}) == 3 and "A (2)" in {r["Run"] for r in found}
+    assert [r["Fold change"] for r in found] == pytest.approx([2 ** 5, 2 ** 3, 2 ** 6])
+    assert [r["Fold change"] for r in stored(content, "Summary") if r["Condition"] == "Drug"] == pytest.approx([2 ** 5, 2 ** 3, 2 ** 6])
+
+
+def test_a_replaced_calculation_says_so():
+    rows = records()
+    content = export([calculate(rows)], rows, from_history=True, replaced=frozenset({("R", "LUC")}))
+    assert all("Earlier calculation" in r["Note"] for r in stored(content, "Summary"))
+    assert "Earlier calculation" in settings(content)["Status"][0] and "Up to date" not in settings(content)["Status"][0]
+    assert "One calculation from History" in settings(content)["Contents"][0]
+    assert "current results" in settings(export([calculate(rows)], rows))["Contents"][0]
+
+
+def test_each_calculation_keeps_its_own_correction_and_time():
+    first, second = records(), records(target="IL6")
+    rows = [*first, *(r for r in second if r["assay"] == "IL6")]
+
+    def saved(own, batch, planned, minute):
+        result = calculate(own, statistics_method="welch", assumptions_confirmed=True)
+        return {**result, "batch_id": batch, "created_at": f"2026-12-29T12:{minute}:03+00:00", "statistics": {**result["statistics"], "batch_planned_comparison_count": planned}}
+    lines = settings(export([saved(first, "b1", 4, 10), saved(second, "b2", 2, 20)], rows))
+    assert len(lines["Significance test"]) == 2
+    assert any(line.startswith("LUC: ") and "for 4 comparisons" in line for line in lines["Significance test"])
+    assert any(line.startswith("IL6: ") and "for 2 comparisons" in line for line in lines["Significance test"])
+    assert sorted(lines["Calculated"]) == ["IL6: 2026-12-29 12:20 UTC", "LUC: 2026-12-29 12:10 UTC"]
+    # Two separate corrections stay two, also when they count as many comparisons.
+    alike = settings(export([saved(first, "b1", 1, 10), saved(second, "b2", 1, 10)], rows))["Significance test"]
+    assert sorted(line[:5] for line in alike) == ["IL6: ", "LUC: "] and all("for 1 comparison." in line for line in alike)
+    together = settings(export([saved(first, "b1", 4, 10), saved(second, "b1", 4, 10)], rows))
+    assert len(together["Significance test"]) == 1 and together["Calculated"] == ["2026-12-29 12:10 UTC"]
+
+
+def test_the_summary_also_says_that_the_app_has_another_number():
+    rows = records()
+    result = calculate(rows)
+    older = {**result, "samples": [{**s, "fold_change": s["fold_change"] * 1.5, "log2fc": s["log2fc"] + np.log2(1.5)} if s["sample"].startswith("CMV + DOX") else s for s in result["samples"]]}
+    notes = {r["Condition"]: r["Note"] for r in stored(export([older], rows), "Summary")}
+    assert "3 of 3 cultures have another fold change in the app" in notes["CMV + DOX"]
+    assert notes["25 nm p21"] is None
+
+
+def test_what_is_not_in_the_file_is_named():
+    rows, other = records(), records(run="Q")
+    content = export([calculate(rows)], [*rows, *other], genes={"R": ["IL6", "LUC", "gapdh", "rpl32"], "Q": ["LUC"]})
+    lines = settings(content)
+    assert lines["Gene without a result"] == ["IL6: not calculated with the current settings of this run."]
+    assert any("No results" in line for line in lines["Status"])
+    # With another run in the experiment, the file says which one these numbers are from.
+    assert {r["Run"] for r in stored(content, "Summary")} == {"Run R"}
+    assert "Gene without a result" not in settings(export([calculate(rows)], rows, genes={"R": ["IL6", "LUC"]}, from_history=True))
+
+
+def test_only_the_cultures_of_a_split_are_called_assumed():
+    rows = records()
+    moved = next(r["well"] for r in rows if r["sample"] == "CMV + DOX.1")
+    now = [{**r, "sample": "CMV - DOX.1"} if r["well"] == moved else r for r in rows]
+    split = {"run_id": "R", "plate": None, "sample": "CMV + DOX", "cultures": 3, "wells_per_culture": 4, "confirmed": False, "edited": True,
+             "wells": {r["well"]: n["sample"] for r, n in zip(rows, now) if r["sample"].startswith("CMV + DOX")}}
+    notes = {r["Condition"]: r["Note"] for r in stored(export([calculate(now)], now, splits=[split]), "Summary")}
+    assert notes["CMV - DOX"] is None
+    assert "3 cultures, edited well by well, are not confirmed yet." in notes["CMV + DOX"] and "×" not in notes["CMV + DOX"]
+    # The control has a split of its own: only that one says whether its cultures are confirmed.
+    control = {**split, "sample": "CMV - DOX", "confirmed": True, "edited": False, "wells": {r["well"]: r["sample"] for r in rows if r["sample"].startswith("CMV - DOX")}}
+    for splits in ([split, control], [control, split]):
+        notes = {r["Condition"]: r["Note"] for r in stored(export([calculate(now)], now, splits=splits), "Summary")}
+        assert notes["CMV - DOX"] is None and "edited well by well" in notes["CMV + DOX"]
+
+
+def test_the_format_of_a_fold_change_fits_the_value_after_a_change():
+    rows = records(delta={**DELTA, "25 nm p21": 0})
+    book = load_workbook(BytesIO(export([calculate(rows)], rows)))
+    for sheet in (book["Replicates"], book["Summary"]):
+        fold = next(cell for cell in sheet[1] if cell.value == "Fold change").column - 1
+        large = next(row[fold] for row in sheet.iter_rows(min_row=2) if any(str(cell.value).startswith("25 nm p21") for cell in row))
+        # 256 is shown as 256, and as 1.41 when a changed Ct makes it so.
+        assert large.number_format == "[>=100]0;[>=10]0.0;0.00"
+        # Below 0.01 two decimals would show 0.00, so a rule takes over.
+        rules = [rule for area in sheet.conditional_formatting if large.coordinate in area.sqref for rule in area.rules if rule.dxf.numFmt]
+        assert [(rule.operator, rule.formula, rule.dxf.numFmt.formatCode) for rule in rules] == [("lessThan", ["0.01"], "0.00E+00")]
+
+
+def test_an_older_result_says_why_it_needs_another_look():
+    rows = records(delta={"Drug 10 nM": 3, "Drug 50 nM": 2, "Mock 10 nM": 6})
+    result = calculate(rows, own={c: "Mock 10 nM" for c in ("Drug 10 nM", "Drug 50 nM", "Mock 10 nM")})
+    pooled = {**{k: v for k, v in result.items() if k != "baseline_matching"}, "effective_baseline_samples": [f"Mock 10 nM.{n}" for n in (1, 2, 3)]}
+    note = stored(export([pooled], rows), "Summary")[0]["Note"]
+    assert "did not match each dose with its own control" in note and "changed after" not in note
+    unrecorded = {k: v for k, v in calculate(rows, own={c: c for c in ("Drug 10 nM", "Drug 50 nM", "Mock 10 nM")}).items() if k != "context_revision"}
+    note = stored(export([unrecorded], rows), "Summary")[0]["Note"]
+    assert "did not record" in note and "changed after" not in note
+
+
+def test_wells_without_a_sample_belong_to_no_culture():
+    rows = [{**r, "sample": r["sample"].replace("CMV + DOX", "None")} for r in records()]
+    own = {**{c: o for c, o in OWN.items() if c != "CMV + DOX"}, "None": "CMV - DOX"}
+    result = calculate(rows, own=own)
+    result = {**result, "sample_wells": {("None" if s == "None.1" else s): w for s, w in result["sample_wells"].items()},
+              "samples": [{**s, "sample": "None"} if s["sample"] == "None.1" else s for s in result["samples"]],
+              "sample_groups": {("None" if s == "None.1" else s): g for s, g in result["sample_groups"].items()}}
+    unnamed = {**rows[0], "well": "P24", "row_number": 999, "sample": "unnamed", "ct": None, "status": "undetermined"}
+    assert by_culture(stored(export([result], [*rows, unnamed]), "Replicates"))["None"]["Note"] is None
+
+
+def test_a_gene_called_target_keeps_its_own_columns():
+    rows = records(references={"Target": 18.1, "Reference": 16.2})
+    header = [c.value for c in load_workbook(BytesIO(export([calculate(rows)], rows)))["Replicates"][1]]
+    assert len(header) == len(set(header)) and "Target (gene) mean Ct" in header
+
+
+def test_cultures_without_a_condition_are_named():
+    rows = records()
+    result = calculate(rows)
+    result = {**result, "sample_groups": {s: g for s, g in result["sample_groups"].items() if g != "CMV + DOX"}}
+    content = export([result], rows)
+    assert "CMV + DOX" not in {r["Condition"] for r in stored(content, "Summary")}
+    assert settings(content)["Not in the Summary"] == ["CMV + DOX.1, CMV + DOX.2, CMV + DOX.3: no condition was set."]
+
+
+def test_a_whole_culture_can_be_left_out_in_the_file():
+    rows = records()
+    content = export([calculate(rows)], rows)
+    sheets = Sheets(content)
+    header = [c.value for c in sheets.book["Replicates"][1]]
+    control = next(row for row in sheets.book["Replicates"].iter_rows(min_row=2) if row[header.index("Culture")].value == "CMV - DOX.1")
+    # As "How to read this file" says: clear its cells from ΔCt to log2 fold change.
+    for cell in control[header.index("ΔCt"):header.index("log2 fold change") + 1]:
+        cell.value = None
+    found = by_culture(sheets.rows("Replicates"))
+    left = calculate(rows, excluded_samples=["CMV - DOX.1"])
+    expected = {s["sample"]: s["fold_change"] for s in left["samples"]}
+    assert found["CMV + DOX.2"]["Fold change"] == pytest.approx(expected["CMV + DOX.2"])
+    summary = {r["Condition"]: r for r in sheets.rows("Summary")}
+    assert summary["CMV - DOX"]["Cultures (n)"] == 2
+    assert "ΔCt to log2 fold change" in settings(content)["Leaving out a culture"][0]
 
 
 def test_the_newest_settings_of_each_run_decide_what_is_current():
@@ -381,10 +524,38 @@ def test_a_calculation_from_history_can_be_downloaded(client, uploaded):
     analyse(client, uploaded)
     header = Sheets(client.get(uploaded + "/export.xlsx").content).rows("Replicates")[0]
     assert "rpl32 mean Ct" in header
+    assert "Up to date" in settings(client.get(uploaded + "/export.xlsx").content)["Status"][0]
     for key in (first["batch_id"], first["results"][0]["analysis_id"]):
         older = client.get(uploaded + "/export.xlsx", params={"calculation": key})
         assert "rpl32 mean Ct" not in Sheets(older.content).rows("Replicates")[0]
+        assert "Earlier calculation" in settings(older.content)["Status"][0]
     assert client.get(uploaded + "/export.xlsx", params={"calculation": "nope"}).status_code == 404
+
+
+def test_a_calculation_of_the_first_versions_can_be_downloaded(client, uploaded):
+    saved = analyse(client, uploaded)["results"][0]
+    legacy = {k: v for k, v in saved.items() if k not in ("analysis_id", "batch_id", "created_at")}
+    with api.get_db() as conn:
+        conn.execute("INSERT INTO analysis_versions VALUES (?, ?, ?, ?, ?)", ("old-1", uploaded.rsplit("/", 1)[1], "2025-01-02T03:04:05+00:00", "{}", json.dumps(legacy)))
+    answer = client.get(uploaded + "/export.xlsx", params={"calculation": "old-1"})
+    assert answer.status_code == 200
+    # The row only has the time of the upgrade that saved it, not of the calculation.
+    assert settings(answer.content)["Calculated"] == ["unknown"]
+
+
+def test_a_result_without_its_run_can_be_exported():
+    rows = records()
+    content = export([{k: v for k, v in calculate(rows).items() if k != "run_id"}], rows)
+    assert by_culture(Sheets(content).rows("Replicates"))["CMV + DOX.1"]["Fold change"] is not None
+    headings = [row[0] for row in load_workbook(BytesIO(content))["Settings"].iter_rows(values_only=True) if row[0]]
+    # Its run may be the one in the experiment, so that one is not called empty.
+    assert "Run: not recorded" in headings and "Run: Run R" not in headings
+
+
+def test_genes_that_were_not_calculated_are_named(client, uploaded):
+    analyse(client, uploaded, reference_assays=["gapdh"])
+    lines = settings(client.get(uploaded + "/export.xlsx").content)
+    assert lines["Gene without a result"] == ["rpl32: not calculated with the current settings of this run."]
 
 
 def test_a_missing_package_is_explained(client, uploaded, monkeypatch):

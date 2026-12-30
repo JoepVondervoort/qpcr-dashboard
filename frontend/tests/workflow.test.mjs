@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadTs as load} from './loadTs.mjs'
 const {groupQualityFlags,flagGroupTitle}=await load('qcGroups')
-const {groupAnalysisVersions}=await load('historyGroups')
+const {calculationKey,groupAnalysisVersions}=await load('historyGroups')
 const {dashboardStatus}=await load('status')
 const {normalityLabel,condenseWarnings,formatP}=await load('statisticsText')
 const {sharedPrefix,withoutPrefix}=await load('sampleNames')
@@ -28,6 +28,13 @@ test('history groups one batch calculation into one row and keeps single analyse
  assert.deepEqual(groups[0].entries.map(entry=>entry.result.target_assay),['ACTA1','TUBB3'])
  assert.equal(groups[0].method,'descriptive');assert.deepEqual(groups[0].references,['GAPDH']);assert.equal(groups[0].baselineCount,2)
  assert.equal(groups[1].entries.length,1)
+})
+
+test('every saved calculation can be found again, also those of the first versions without an id of their own',()=>{
+ const entry=(id,result)=>({id,created_at:'2025-01-02T03:04:05',result:{run_id:'r1',target_assay:'LUC',reference_assays:['GAPDH'],...result}})
+ assert.equal(calculationKey(entry('v1',{batch_id:'b1',analysis_id:'a1'})),'b1')
+ assert.equal(calculationKey(entry('v2',{})),'v2')
+ assert.deepEqual(groupAnalysisVersions([entry('v2',{})]).map(group=>group.key),['v2'])
 })
 
 test('everything to check is one list, most urgent first',()=>{

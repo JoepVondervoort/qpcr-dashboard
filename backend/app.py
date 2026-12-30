@@ -1260,27 +1260,38 @@ def _attachment(name: str, ending: str) -> dict[str, str]:
     return {"Content-Disposition": f"attachment; filename=\"{re.sub(r'[^A-Za-z0-9._ +-]+', '_', full)}\"; filename*=UTF-8''{quote(full, safe='')}"}
 
 
-def _results_to_export(experiment: dict[str, Any], calculation: str) -> list[dict[str, Any]]:
-    """The results on the Overview, or those of one calculation from History: a batch or a single analysis."""
-    saved = [version["result"] for version in _analysis_versions(experiment["id"], experiment["metadata"])]
+def _results_to_export(experiment: dict[str, Any], calculation: str) -> tuple[list[dict[str, Any]], frozenset[tuple[str, str]]]:
+    """The results on the Overview, or those of one calculation from History: a batch or a single analysis.
+
+    With them come the run and gene of each result for which the experiment has something newer.
+    """
+    # Results of the first versions have no id of their own, only that of the row they were saved in.
+    saved = {version["id"]: version["result"] for version in _analysis_versions(experiment["id"], experiment["metadata"])}
+    current = [r for r in current_results(list(saved.values()) or [experiment["analysis_result"]]) if r.get("samples")]
     if calculation:
-        found = [r for r in saved if calculation in (r.get("batch_id"), r.get("analysis_id"))]
+        found = [r for key, r in saved.items() if calculation in (key, r.get("batch_id"), r.get("analysis_id"))]
         if not found:
             raise HTTPException(status_code=404, detail="This calculation was not found.")
-        return found
-    found = [r for r in current_results(saved or [experiment["analysis_result"]]) if r.get("samples")]
-    if not found:
+        return found, frozenset((r.get("run_id", ""), r["target_assay"]) for r in found if not any(r is other for other in current))
+    if not current:
         raise HTTPException(status_code=409, detail="There are no fold changes to export yet. Calculate them first in Set up analysis.")
-    return found
+    return current, frozenset()
+
+
+def _measured_genes(experiment: dict[str, Any]) -> dict[str, list[str]]:
+    """The genes of each run that could have a result."""
+    records, is_control = experiment["raw_records"], _annotated_control(experiment["sample_instances"])
+    return {run: analysable_assays([r for r in records if r.get("run_id") == run], is_control) for run in {r.get("run_id") for r in records}}
 
 
 @app.get("/api/projects/{project_id}/experiments/{experiment_id}/export.xlsx")
 def export_excel(project_id: str, experiment_id: str, calculation: str = "") -> Response:
     experiment = get_experiment(project_id, experiment_id)
     summary = experiment["parsed_summary"] or {}
+    results, replaced = _results_to_export(experiment, calculation)
     try:
         content = workbook_bytes(Export(
-            name=experiment["name"], results=_results_to_export(experiment, calculation), records=experiment["raw_records"], runs=summary.get("runs", []),
+            name=experiment["name"], results=results, from_history=bool(calculation), replaced=replaced, genes=_measured_genes(experiment), records=experiment["raw_records"], runs=summary.get("runs", []),
             files=summary.get("files") or [f for f in [experiment["original_filename"]] if f], revision=experiment["context_revision"],
             splits=experiment["replicate_splits"], version=__version__, exported_at=utc_now()))
     except MissingPackage as error:

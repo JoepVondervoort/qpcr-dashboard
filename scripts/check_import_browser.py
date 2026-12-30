@@ -201,6 +201,10 @@ def main() -> None:
                 data=detail()
                 spread=next(f for f in data['quality']['flags'] if f['kind']=='technical_spread' and f['run_id']==parsed['runs'][0]['id'])
                 # Findings are grouped by run and sample; the assay is chosen inside the finding.
+                # Many findings scroll inside the list; no item may shrink and cut off its own text.
+                page.locator('.quality-list').evaluate("list=>{list.style.maxHeight='90px'}")
+                assert page.locator('.quality-list button').evaluate_all('items=>items.length>1&&items.every(item=>item.scrollHeight<=item.clientHeight+1)')
+                page.locator('.quality-list').evaluate("list=>{list.style.maxHeight=''}")
                 button=page.locator('.quality-list button').filter(has_text=spread['sample']).filter(has_text='wide spread between qPCR wells').filter(has_text=parsed['runs'][0]['name'])
                 button.click()
                 assay_chip=page.locator('.qc-assays').get_by_role('button',name=spread['assay'],exact=True)

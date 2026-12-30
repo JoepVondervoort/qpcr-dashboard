@@ -202,7 +202,7 @@ th {
 .quality-controls input[type=number] { width:130px; }
 .quality-workspace { display:grid; gap:16px; margin:20px 0; }
 .quality-list { display:flex; flex-direction:column; gap:6px; max-height:580px; overflow:auto; }
-.quality-list button { display:grid; text-align:left; gap:6px; background:var(--paper); color:var(--muted); border:1px solid var(--rule); border-radius:var(--radius); padding:12px; font-size:var(--text-xs); }
+.quality-list button { flex:none; height:auto; display:grid; text-align:left; gap:6px; background:var(--paper); color:var(--muted); border:1px solid var(--rule); border-radius:var(--radius); padding:12px; font-size:var(--text-xs); }
 .quality-list button[aria-pressed=true] { background:var(--warn-soft); border-color:var(--warn); }
 .quality-list span,.quality-list small{font-weight:400}.quality-list small{overflow-wrap:anywhere}
 .quality-detail { border:1px solid var(--rule); padding:16px; border-radius:var(--radius-l); }

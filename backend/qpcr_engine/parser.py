@@ -1,16 +1,17 @@
 from __future__ import annotations
 
-import csv
 import re
 from pathlib import Path
 from typing import Any
 
 from .cells import ct_status, infer_well, is_omitted, normalize_key, safe_value
+from .csv_files import check_whole_numbers, csv_readings, read_csv_text
 from .lab_tables import read_lab_workbook, segments
 from .workbook_notes import own_analysis, without_ct, workbook_metadata
 from .workbooks import SheetRows, read_xls, read_xlsx
 
 __all__ = ["import_qpcr_file", "infer_well", "normalize_key"]
+_NAMED_WELLS = 5
 
 
 def _header_columns(values: list[Any]) -> dict[str, int]:
@@ -195,16 +196,45 @@ def _parse_rows(
 Parsed = tuple[list[dict[str, Any]], list[dict[str, Any]], list[str], dict[str, Any]]
 
 
-def _import_csv(path: Path, file_name: str) -> Parsed:
-    with path.open("r", newline="", encoding="utf-8-sig") as file:
-        rows = [tuple(cell if cell.strip() else None for cell in row) for row in csv.reader(file)]
+def _parse_csv_rows(rows: list[tuple[Any, ...]], file_name: str) -> Parsed:
     stem = Path(file_name).stem
-    if any(len(segments(row, index)) > 1 for index, row in enumerate(rows)):
+    side_by_side = False
+    for index, row in enumerate(rows):
+        found, columns = segments(row, index), _header_columns(list(row))
+        side_by_side = side_by_side or len(found) > 1
+        # The header of an instrument export can be too wide for the reader of lab tables.
+        cts = [*(segment.columns["ct"] for segment in found), *([columns["ct"]] if {"sample", "assay", "ct"}.issubset(columns) else [])]
+        if cts:
+            check_whole_numbers(rows, index, min(cts))
+    if side_by_side:
         return _lab_or_nothing([(stem, rows)], file_name)
     records, runs, warnings = _parse_rows(rows, stem, file_name, default_run=stem, is_workbook=False)
     if records:
         return records, runs, warnings, {"kind": "instrument export"}
     return _lab_or_nothing([(stem, rows)], file_name)
+
+
+def _names_to_check(records: list[dict[str, Any]]) -> list[str]:
+    names = sorted({str(record[field]) for record in records for field in ("sample", "assay") if not str(record[field]).isascii()})
+    return [f"Check these names: the file does not say how letters beyond A to Z are stored, so they may have been read wrongly: {', '.join(names)}."] if names else []
+
+
+def _import_csv(path: Path, file_name: str) -> Parsed:
+    """The first separator that gives measurements; without any, an account of the reading that holds the most cells."""
+    content, readings = read_csv_text(path), []
+    for rows in csv_readings(content.text):
+        records, runs, warnings, source = parsed = _parse_csv_rows(rows, file_name)
+        if records:
+            return records, runs, [*warnings, *([] if content.certain else _names_to_check(records))], source
+        readings.append((sum(cell is not None for row in rows for cell in row), parsed))
+    return max(readings, key=lambda reading: reading[0])[1]
+
+
+def _unreadable_cts(records: list[dict[str, Any]]) -> list[str]:
+    """A Ct with digits that is not one number, such as 28.5,3, counts as no Ct; that must not go unnoticed."""
+    found = [f"{r['well']} “{r['ct_source_value']}”" for r in records if r["status"] == "invalid" and re.search(r"\d", str(r["ct_source_value"]))]
+    more = f" and {len(found) - _NAMED_WELLS} more" if len(found) > _NAMED_WELLS else ""
+    return [f"These Ct values could not be read as a number and count as no Ct: {', '.join(found[:_NAMED_WELLS])}{more}."] if found else []
 
 
 def _lab_or_nothing(sheets: SheetRows, file_name: str) -> Parsed:
@@ -243,6 +273,7 @@ def import_qpcr_file(path: str, display_name: str | None = None) -> dict[str, An
     else:
         raise ValueError(f"Unsupported file type: {suffix}. Use CSV, XLSX, XLSM or XLS.")
 
+    warnings = [*warnings, *_unreadable_cts(records)]
     if source.get("kind") == "lab workbook":
         warnings.append("Read raw Ct/Cq measurements from tables in a lab workbook.")
     for analysis in source.get("analysis", []):

@@ -37,6 +37,14 @@ Ct tables copied from several plates, are not imported: they lack the run
 information that keeps plates apart. Upload the original export of each plate
 instead.
 
+**Decimal commas and semicolons.** With European settings Excel writes 28,53 instead of 28.53 and
+puts semicolons between the columns of a CSV file. Both are read, also when a Ct is stored as
+text in a workbook. A file with commas between the columns *and* inside the Ct values is
+refused, because the two cannot be told apart: save it as .xlsx. A Ct that is not clearly one
+number, such as 28.5,3, counts as no Ct, and the import notes name its well. Versions before 0.2.3 read such a
+text Ct as 2853 without a warning: if an older experiment shows Ct values in the hundreds or
+thousands, upload its file again.
+
 **QuantStudio workbooks.** The importer reads the instrument result sections that
 carry run metadata and skips derived calculation tabs. Repeated result sections are
 kept as separate runs. The LAD081 example workbook imports as 560 measurements in

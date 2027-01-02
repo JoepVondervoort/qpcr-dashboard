@@ -5,7 +5,8 @@ from typing import Any
 from .review import canonical_hash, sample_instance_id
 from .sample_metadata import infer_sample_metadata
 from .concentrations import with_concentration
-from .contexts import requires_review, with_context
+from .contexts import with_context
+from .outdated import requires_review
 
 
 def current_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -7,17 +7,13 @@ import re
 from decimal import Decimal
 from typing import Any, NamedTuple
 
+from .comma_numbers import comma_readings
+
 # A number and a molar unit. Numbers joined by commas are taken together, also right behind a letter or a point
-# ("p21,50 nM", "no.2,50 nM"): what the comma means is decided in _readings.
+# ("p21,50 nM", "no.2,50 nM"): what the comma means is decided in comma_numbers.
 _DOSE = re.compile(r"(?<!\d,)(?<!\d,-)(?:(?<![a-z0-9.])|(?<=[a-z.])(?=\d+(?:\.\d+)?,-?\d))"
                    r"(-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)*(?:e[+-]?\d+)?)\s*(pM|nM|[uµμ]M|mM|M)(?![a-z0-9])", re.I)
 _SCALE = {"pm": .001, "nm": 1., "um": 1000., "µm": 1000., "μm": 1000., "mm": 1_000_000., "m": 1_000_000_000.}
-# "0,5" has one meaning. "0,50" has two: nobody needs that last zero, so it can be number 0 at a dose of 50.
-_BELOW_ONE = re.compile(r"-?0,\d*[1-9](?:e[+-]?\d+)?", re.I)
-_DECIMAL = re.compile(r"\d+,\d+(?:e[+-]?\d+)?", re.I)
-_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
-# A number right behind a letter, a point, a # or one of these words counts something: "LNP0,5 nM", "day 0,5 nM".
-_BEFORE_A_COUNT = re.compile(r"(?:[a-z.#]|(?<![a-z0-9])(?:days?|dag(?:en)?|div|dpt|hpt|dpi|hpi|hours?|hrs?|uur|uren|weeks?|wks?|weken|months?|maand(?:en)?|mins?|minutes?|minuten|secs?|seconds?|time|time\s*points?|tp|[dhtwpn]|no|nr|number|rep(?:licate)?s?|passages?|plates?|wells?|runs?|batch(?:es)?|lots?|exp(?:eriment)?s?|rounds?|cycles?|stages?|samples?|cultures?|clones?|donors?|groups?|guides?)[\s_:=.#+/-]*)$", re.I)
 _ADDED_DOSE = re.compile(r" ?· (\d+(?:\.\d+)?(?:e[+-]?\d+)?) nM(?= · |$)")
 
 
@@ -31,19 +27,13 @@ class _Readings(NamedTuple):
 def _readings(match: re.Match[str]) -> _Readings:
     number, scale = match[1], _SCALE[match[2].lower()]
 
-    def nm(value: str) -> float:
-        return float(f"{float(value) * scale:.12g}")
+    def nm(value: float) -> float:
+        return float(f"{value * scale:.12g}")
 
     if "," not in number:
-        return _Readings(nm(number))
-    behind, decimal = number.rpartition(",")[2], number.replace(",", ".")
-    last = nm(behind)
-    if _BELOW_ONE.fullmatch(number) and not _BEFORE_A_COUNT.search(match.string[:match.start()]):
-        return _Readings(nm(decimal), (), last)
-    whole = [*([decimal] if _DECIMAL.fullmatch(number) else []), *([number.replace(",", "")] if _THOUSANDS.fullmatch(number) else [])]
-    # Nobody writes a dose of 0 as "00": "5,00 nM" has one meaning, "5,0 nM" can also be number 5 without the drug.
-    options = tuple(dict.fromkeys([*map(nm, whole), *([last] if last > 0 or behind == "0" else [])]))
-    return _Readings(options[0] if whole and len(options) == 1 else None, options, last)
+        return _Readings(nm(float(number)))
+    found = comma_readings(number, match.string[:match.start()])
+    return _Readings(None if found.clear is None else nm(found.clear), tuple(map(nm, found.options)), nm(found.alone))
 
 
 def infer_concentration(text: str) -> float | None:
@@ -73,7 +63,7 @@ def misread_doses(text: str, dose: float | None) -> dict[str, str]:
         clear, options, last = _readings(match)
         if last is not None and last == dose != clear:
             others = " or ".join(concentration_label(value) for value in (options if clear is None else (clear,)) if value != dose)
-            found[match[0]] = f"“{match[0]}” is saved as {concentration_label(last)}{f', but can mean {others}' if others else ''}"
+            found[match[0]] = f"“{match[0]}” is saved as {concentration_label(last)}{f', but can mean {others}' if others else ''}. Check the concentration."
     return found
 
 
@@ -110,6 +100,12 @@ def with_concentration(label: str, value: float | None) -> str:
     if len(found) == 1:
         return _DOSE.sub(concentration_label(value), label, count=1)
     return f"{label} · {concentration_label(value)}"
+
+
+def split_added_dose(label: str) -> tuple[str, str]:
+    """The name and the dose that with_concentration put behind it: "LNP4_24h", " · 50 nM"."""
+    added = re.search(r" · \d+(?:\.\d+)?(?:e[+-]?\d+)? nM$", label)
+    return (label[:added.start()], added[0]) if added else (label, "")
 
 
 def baseline_partitions(samples: list[str], baselines: list[str], metadata: dict[str, dict[str, Any]] | None):

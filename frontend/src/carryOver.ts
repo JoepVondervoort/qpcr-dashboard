@@ -6,6 +6,7 @@
 import type {AnalysisResult,RawRecord,SampleMetadata} from './types'
 import type {ComparisonControls} from './comparisonControls'
 import {analysisGroup} from './plotData'
+import {findTime} from './timeTokens'
 
 type Groups=Record<string,string>
 export type Wells=Record<string,string[]>
@@ -103,13 +104,14 @@ export function carriedExclusions(reasons:Record<string,string>,before:Wells,now
 const NAMES_A_CONDITION=['condition','series','timepoint','time_unit','concentration_nm','cell_line','confluency'] as const
 /**
  * Conditions as last calculated, unless a sample's condition was corrected since. Earlier versions left the cell line and
- * confluency out of the name: such a name is made again, so that a new calculation keeps cell lines apart.
+ * confluency out of the name: such a name is made again, so that a new calculation keeps cell lines apart. So is a name with
+ * a comma in its time, which they made in another way: an edited culture would otherwise leave its condition.
  */
 export function currentGroups(saved:Pick<AnalysisResult,'sample_groups'|'sample_instances'>|null,annotations:Record<string,SampleMetadata>|undefined,run:string,suggested:Groups):Groups {
  return Object.fromEntries(Object.entries(suggested).map(([name,group])=>{
   const key=JSON.stringify([run,name]),then=saved?.sample_instances?.[key],current=annotations?.[key]
   const corrected=then&&current&&NAMES_A_CONDITION.some(field=>(then[field]??null)!==(current[field]??null))
   const label=saved?.sample_groups?.[name],outdated=label!==undefined&&then&&label!==group&&label===analysisGroup({...then,cell_line:null,confluency:null})
-  return [name,corrected||outdated?group:label??group]
+  return [name,corrected||outdated||(current&&findTime(current.condition)?.alone)?group:label??group]
  }))
 }

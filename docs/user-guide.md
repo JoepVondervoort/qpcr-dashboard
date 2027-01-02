@@ -278,7 +278,12 @@ says it, such as `IMR90_p21`, stays as it is.
 Time points are read from spellings such as `day 0`, `Day21`, `d7`, `72h` and
 `48 hpt`, and also when the day is attached with an underscore (`_day0`,
 `__day21`). Names without a time point, as in experiments measured on a single
-day, stay conditions without a time axis. A label after the replicate number, as
+day, stay conditions without a time axis. A decimal comma is read when it has one meaning: `0,5 h` is
+half an hour. `1,5 h` can be 1.5 hours, or number 1 at 5 hours, and `day 3,1` can be day 3.1, or day 3
+with number 1. The time point then stays empty, and **Check samples** says what it can be and shows a
+field to fill it in. Versions before 0.2.5 read `0,5 h` as 5 hours and `day 1,5` as day 1. Results with
+such a time point are marked out of date, as for doses (see **Concentrations** under
+[Normalization](#4-normalization)). A label after the replicate number, as
 in `day 21.2 RS`, is read as part of the condition: replicate 2 of "… RS" at day 21,
 a series separate from the samples without the label.
 

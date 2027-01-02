@@ -251,12 +251,12 @@ export function Dashboard({allGenes=false,plateChecks,experiment,versions,curren
  const waiting=!snapshot&&candidates.some(result=>result.statistics?.waiting&&result.statistics.comparisons.length>0)
  const question=waiting&&compared.length>0&&(openSplits.length>0||!isAnswered(design))?{compared,answer:answerOf(design),short:(sample:string)=>withoutPrefix(sample,samplePrefix)}:undefined
  const qcGroups=groupQualityFlags(qcFlags)
- const misreadDoses=candidates.some(result=>result.requires_dose_review)
- const status=dashboardStatus({staleCount,misreadDoses,resultCount:candidates.length,qcFindings:qcGroups.filter(group=>group.unresolved>0).length,nameChecks:Object.keys(experiment.name_checks??{}).length,...(waiting?{pValues:question?'question' as const:'recalculate' as const}:{}),draftDirty,confounded,mixedRoles,replicates:openSplits.length?readingSummary(openSplits):undefined,sharedNames:plateChecks.suggestions.length,numbered:plateChecks.layouts.length>0,layout:{blocking:(experiment.layout_checks??[]).filter(check=>check.blocking).length,unnamedWells:(experiment.layout_checks??[]).filter(check=>check.kind==='unnamed_wells').reduce((n,check)=>n+check.wells.length,0),read:reading.length>0}})
+ const misreadNumbers=candidates.some(result=>result.requires_dose_review||result.requires_time_review)
+ const status=dashboardStatus({staleCount,misreadNumbers,resultCount:candidates.length,qcFindings:qcGroups.filter(group=>group.unresolved>0).length,nameChecks:Object.keys(experiment.name_checks??{}).length,...(waiting?{pValues:question?'question' as const:'recalculate' as const}:{}),draftDirty,confounded,mixedRoles,replicates:openSplits.length?readingSummary(openSplits):undefined,sharedNames:plateChecks.suggestions.length,numbered:plateChecks.layouts.length>0,layout:{blocking:(experiment.layout_checks??[]).filter(check=>check.blocking).length,unnamedWells:(experiment.layout_checks??[]).filter(check=>check.kind==='unnamed_wells').reduce((n,check)=>n+check.wells.length,0),read:reading.length>0}})
  const checkEntries:CheckEntries={...plateCheckEntries(plateChecks,question),
   layout:{actions:[{label:'Set up plate layout',onClick:onLayout}]},
-  // A dose that an earlier version may have misread is checked first: calculating waits for it.
-  stale:{actions:[misreadDoses&&Object.keys(experiment.name_checks??{}).length>0?{label:'Check the doses',onClick:onSamples}:{label:rebuilding?'Recalculating…':'Recalculate results',onClick:()=>void rebuild(),disabled:rebuilding||!allResults.length}]},
+  // A dose or time that an earlier version may have misread is checked first: calculating waits for it.
+  stale:{actions:[misreadNumbers&&Object.keys(experiment.name_checks??{}).length>0?{label:'Check sample names',onClick:onSamples}:{label:rebuilding?'Recalculating…':'Recalculate results',onClick:()=>void rebuild(),disabled:rebuilding||!allResults.length}]},
   qc:{actions:[{label:'Review QC',onClick:()=>inspect(effectiveAssay,'quality')}]},names:{actions:[{label:'Check sample names',onClick:onSamples}]},test:{actions:[{label:rebuilding?'Calculating…':'Calculate again',onClick:()=>void rebuild(),disabled:rebuilding}]},draft:{actions:[{label:'Open setup',onClick:openSetup}]},
  }
  const reviewedGroups=qcGroups.filter(group=>group.unresolved===0).length

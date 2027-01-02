@@ -9,13 +9,11 @@ import re
 from collections import defaultdict
 from typing import Any, Iterable
 
-from .concentrations import misread_doses, requires_concentration_review, saved_annotation
+from .concentrations import saved_annotation
 
 Metadata = dict[str, Any]
 SEPARATOR = " · "
 FACTORS = {"cell_line": "cell line", "confluency": "confluency"}
-# The first method version that reads "0,5 nM" as 0.5 nM.
-DOSE_COMMAS_SINCE = [3, 7]
 _PERCENT = re.compile(r"^(\d+(?:\.\d+)?)\s*(?:%|$)", re.ASCII)
 _NAMED_LINE = re.compile(r"(?:^|[ _-])(HDFn|HeLa|AF22)(?=$|[ _-])", re.I)
 _NAMED_CONFLUENCY = re.compile(r"confluen(?:cy|ce)[ _-]*(\d+(?:\.\d+)?)\s*%", re.I | re.ASCII)
@@ -116,24 +114,3 @@ def requires_context_review(result: dict[str, Any] | None) -> bool:
         return True
     controls = result.get("effective_baseline_samples") or result.get("baseline_samples") or []
     return result.get("baseline_matching") != "condition" and any(len(_recorded(controls, metadata, factor)) > 1 for factor in FACTORS)
-
-
-def requires_dose_review(result: dict[str, Any] | None) -> bool:
-    """Flag results from before method 3.7 with a dose that may have been misread because of its comma."""
-    version = [int(part) for part in str((result or {}).get("method_version") or "0").split(".") if part.isdigit()]
-    return version < DOSE_COMMAS_SINCE and any(
-        misread_doses(row["sample"], row.get("concentration_nm", saved_annotation(result or {}, row["sample"]).get("concentration_nm")))
-        for row in (result or {}).get("samples", []))
-
-
-def requires_review(result: dict[str, Any] | None) -> bool:
-    """Calculated by an earlier version in a way that is not used any more."""
-    return any(found(result) for found in REVIEWS.values())
-
-
-def mark_for_review(result: dict[str, Any] | None) -> dict[str, Any] | None:
-    return {**result, **{flag: True for flag, found in REVIEWS.items() if found(result)}} if result else result
-
-
-REVIEWS = {"requires_concentration_review": requires_concentration_review, "requires_context_review": requires_context_review,
-           "requires_dose_review": requires_dose_review}

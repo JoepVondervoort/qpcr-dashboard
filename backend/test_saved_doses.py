@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from backend.qpcr_engine.contexts import mark_for_review
-from backend.qpcr_engine.review import name_checks, sample_instance_id, unchecked_doses
+from backend.qpcr_engine.outdated import mark_for_review
+from backend.qpcr_engine.review import name_checks, sample_instance_id, unchecked_numbers
 from backend.qpcr_engine.sample_metadata import infer_sample_metadata
 
 NAMES = ("drug 0,5 nM", "drug 2,50 nM", "ctrl 50 nM")
@@ -31,12 +31,12 @@ def test_a_saved_dose_that_was_misread_is_asked_about_once(name, dose, other):
 @pytest.mark.parametrize("name,dose", [("drug 0,5 nM.1", .5), ("drug 2,50 nM.1", 2.5), ("drug 2,50 nM.1", None), ("drug 50 nM.1", 50), ("drug 2, 50 nM.1", 50), ("drug.1", 5)])
 def test_a_saved_dose_that_no_version_misread_is_not_asked_about(name, dose):
     key = sample_instance_id("r", name)
-    assert unchecked_doses([{"run_id": "r", "sample": name}], overrides={key: saved(name, dose)}) == {}
+    assert unchecked_numbers([{"run_id": "r", "sample": name}], overrides={key: saved(name, dose)}) == {}
 
 
 def test_a_technical_control_has_no_dose_to_check():
     key = sample_instance_id("r", "x 0,5 nM")
-    assert unchecked_doses([{"run_id": "r", "sample": "x 0,5 nM"}], overrides={key: {**saved("x 0,5 nM", 5), "role": "technical_control"}}) == {}
+    assert unchecked_numbers([{"run_id": "r", "sample": "x 0,5 nM"}], overrides={key: {**saved("x 0,5 nM", 5), "role": "technical_control"}}) == {}
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def experiment(tmp_path, monkeypatch):
         """What 0.2.3 left behind once step 1 was saved: the misread doses, a result made with them, and no check."""
         with api.get_db() as conn:
             metadata = json.loads(conn.execute("SELECT metadata FROM experiments WHERE id=?", (upload,)).fetchone()["metadata"])
-            metadata.pop("doses_checked", None)
+            metadata.pop("numbers_checked", None)
             conn.execute("UPDATE experiments SET metadata=? WHERE id=?", (json.dumps(metadata), upload))
             for row in conn.execute("SELECT id, result_json FROM analysis_versions").fetchall():
                 conn.execute("UPDATE analysis_versions SET result_json=? WHERE id=?", (json.dumps({**json.loads(row["result_json"]), "method_version": "3.6"}), row["id"]))
@@ -98,7 +98,7 @@ def test_a_misread_dose_cannot_be_calculated_with_again_before_it_is_checked(exp
     assert not rebuilt["errors"]
     assert {row["sample"]: row["concentration_nm"] for row in rebuilt["results"][0]["samples"]}["drug 0,5 nM.1"] == .5
     newest = client.get(path + "/analyses").json()[0]["result"]
-    assert newest["method_version"] == "3.7" and "requires_dose_review" not in newest
+    assert newest["method_version"] == "3.8" and "requires_dose_review" not in newest
 
 
 def test_the_export_says_that_the_dose_may_be_wrong():

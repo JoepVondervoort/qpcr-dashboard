@@ -174,6 +174,46 @@ def check_comma_doses(page, base, project):
     expect_fields([('drug', '0.5'), ('drug 1,50 nM', '50'), ('drug 2,50 nM', '50'), ('ctrl', '50')])
 
 
+def check_comma_times(page, base, project):
+    """“0,5 h” is read; “1,5 h” is asked about beside the dose, and the answer puts both on one time course."""
+    names = ['drug 0,5 h', 'drug 1,5 h', 'ctrl 24 h']
+    wells = [f'{"ABCD"[g * 2 + r]}{c * 2 + k + 1};{name}.{k + 1};{gene};{base_ct + c},{k}{r}' for g, (gene, base_ct) in enumerate([('T', 26), ('GAPDH', 18)])
+             for c, name in enumerate(names) for k in range(2) for r in range(2)]
+    upload = page.request.post(f'{base}/api/projects/{project}/upload', multipart={'name': 'Comma times', 'file': {
+        'name': 'times.csv', 'mimeType': 'text/csv', 'buffer': '\n'.join(['Well;Sample Name;Target Name;CT', *wells]).encode()}})
+    assert upload.ok, upload.text()
+    fields = page.locator('.condition-cell')
+    times = page.locator('.condition-time input')
+    def open_setup():
+        page.goto(base)
+        page.get_by_text('Comma times', exact=True).first.click()
+        page.get_by_role('button', name='Set up analysis', exact=True).click()
+    def expect_times(treatments, answers):
+        expect(fields).to_have_count(len(names))
+        for cell, treatment in zip(fields.all(), treatments):
+            expect(cell.locator('input').first).to_have_value(treatment)
+        expect(times).to_have_count(len(answers))
+        for field, answer in zip(times.all(), answers):
+            expect(field).to_have_value(answer)
+    open_setup()
+    expect_times(['drug', 'drug 1,5 h', 'ctrl'], ['0.5', ''])
+    expect(page.locator('.name-checks')).to_contain_text('“1,5 h” can be read in more than one way (Hour 1.5 or Hour 5); enter the time point')
+    times.nth(1).fill('1.5')
+    expect(fields.nth(1).locator('input').first).to_have_value('drug')
+    times.nth(1).fill('')
+    expect(fields.nth(1).locator('input').first).to_have_value('drug 1,5 h')
+    # A new treatment typed while the time is still in it: the time leaves the series all the same.
+    fields.nth(1).locator('input').first.fill('siRNA 1,5 h')
+    times.nth(1).fill('1.5')
+    page.get_by_role('button', name='Save and go to step 2', exact=True).click()
+    for name in ('drug · Hour 0.5', 'siRNA · Hour 1.5', 'ctrl · Hour 24'):
+        expect(page.locator('.comparison-table tbody tr > :first-child').filter(has_text=name)).to_have_count(1)
+    open_setup()
+    expect_times(['drug', 'siRNA', 'ctrl'], ['0.5', '1.5'])
+    assert {m['series'] for m in page.request.get(f"{base}/api/projects/{project}/experiments/{upload.json()['id']}").json()['sample_instances'].values()} == {'drug', 'siRNA', 'ctrl'}
+    expect(page.locator('.name-checks')).to_have_count(0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workbook', type=Path)
@@ -346,9 +386,10 @@ def main():
                 check_unnamed_stability(page, base, project['id'], scratch)
                 check_read_stability(page, base, project['id'], scratch)
                 check_comma_doses(page, base, project['id'])
+                check_comma_times(page, base, project['id'])
                 assert not errors, errors
                 browser.close()
-                print('Browser passed: stability figures from the plate pattern or per well when it is unclear, cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, doses with a comma read or asked about, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
+                print('Browser passed: stability figures from the plate pattern or per well when it is unclear, cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, doses and time points with a comma read or asked about, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
         finally:
             server.terminate()
             server.wait(timeout=15)

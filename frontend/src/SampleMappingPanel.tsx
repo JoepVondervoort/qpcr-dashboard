@@ -2,6 +2,7 @@ import {useEffect,useState,type ReactNode} from 'react'
 import type {Experiment,SampleMetadata} from './types'
 import {sampleFactors} from './plotData'
 import {withoutPrefix} from './sampleNames'
+import {seriesAt} from './timeTokens'
 import {NameChecks,type ReplicateGroup} from './NameChecks'
 import {CheckSamples} from './CheckSamples'
 import type {ExclusionChange} from './excludedWells'
@@ -21,7 +22,11 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onExcl
   const question=questions[row.key]
   return question&&replicateChoices.includes(question.annotation.condition)?{...row.metadata,...question.annotation}:row.metadata
  }
- const metadata=(row:SetupSample):SampleMetadata=>({...base(row),...draft[row.key]})
+ function metadata(row:SetupSample):SampleMetadata {
+  const edited={...base(row),...draft[row.key]},typed=draft[row.key]?.series
+  // A treatment typed above sets both names; a time-course label of its own stays exactly as typed until it is saved.
+  return typed===undefined||typed===edited.condition?{...edited,series:seriesAt(edited)}:edited
+ }
  const groups=sampleGroups(rows.map(row=>({...row,metadata:base(row)})).filter(row=>row.metadata.role!=='technical_control'&&(runFilter==='all'||row.run===runFilter)))
  const technical=rows.filter(row=>metadata(row).role==='technical_control')
  const visibleRows=rows.filter(row=>(runFilter==='all'||row.run===runFilter)&&row.name.toLowerCase().includes(query.toLowerCase()))
@@ -62,7 +67,8 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onExcl
   {(groups.length>0||!layoutIssue)&&<CheckSamples experiment={experiment} annotations={annotations} run={runFilter} groups={groups} prefix={prefix} setupFor={setupFor} onLayout={dirty?undefined:onLayout} onExclude={onExclude} metadata={metadata} checks={checks}
    treatmentOf={({key,group})=>labels[key]??treatmentLabel(metadata(group.samples[0]),prefix)}
    onTreatment={({key,group},value)=>{setLabels(current=>({...current,[key]:value}));edit(group.samples.map(row=>row.key),{condition:prefix+value,series:prefix+value})}}
-   onConcentration={({group},value)=>edit(group.samples.map(row=>row.key),{concentration_nm:value})}/>}
+   onConcentration={({group},value)=>edit(group.samples.map(row=>row.key),{concentration_nm:value})}
+   onTime={({group},value)=>edit(group.samples.map(row=>row.key),{timepoint:value})}/>}
   {technical.length>0&&<div className="setup-qc-note"><strong>QC / no-template controls</strong><span>{technical.map(row=>row.name).join(', ')}</span><p>Kept for quality review and excluded from expression calculations. These are separate from scrambled comparison controls.</p></div>}
   <details className="sample-details-editor setup-advanced"><summary>Individual samples &amp; optional fields</summary>
    <p>Use this editor for individual corrections, cell lines, time points, replicate labels and biological-unit IDs. Dose values are in nM: 0.05 µM = 50 nM.</p>

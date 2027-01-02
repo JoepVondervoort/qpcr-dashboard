@@ -1,0 +1,28 @@
+{
+  "read": [
+    ["drug 0,5 h.1", 0.5, "hour", "drug"], ["drug_0,25h_A", 0.25, "hour", "drug_A"], ["0,5 hours drug", 0.5, "hour", "drug"], ["drug 0,5 days", 0.5, "day", "drug"], ["drug 50 nM 0,5 h", 0.5, "hour", "drug 50 nM"],
+    ["drug 0,5 nM 0,5 h", 0.5, "hour", "drug 0,5 nM"], ["drug 24,00 h", 24, "hour", "drug"], ["drug day 5,0", 5, "day", "drug"], ["drug 0,0 h", 0, "hour", "drug"],
+    ["drug 0.5 h.1", 0.5, "hour", "drug"], ["drug day 1.5", 1, "day", "drug"], ["drug 2, 24 h", 24, "hour", "drug 2,"], ["HeLa,24h", 24, "hour", "HeLa,"], ["drug day 2, 50 nM", 2, "day", "drug , 50 nM"], ["drug 24 h,1", 24, "hour", "drug ,1"],
+    ["drug day 0,5 nM", 0, "day", "drug ,5 nM"], ["drug day 3,24 h", 3, "day", "drug ,24 h"], ["drug day 3,24h", 3, "day", "drug ,24h"], ["drug d2,5nM", 2, "day", "drug ,5nM"],
+    ["drug 2,50 nM", null, "day", "drug 2,50 nM"], ["drug 0,5", null, "day", "drug 0,5"], ["drug 0,5 min", null, "day", "drug 0,5 min"]
+  ],
+  "unclear": [
+    ["drug 1,5 h.1", "hour", "“1,5 h” can be read in more than one way (Hour 1.5 or Hour 5)"], ["drug 2,24h", "hour", "“2,24h” can be read in more than one way (Hour 2.24 or Hour 24)"],
+    ["drug 5,0 h", "hour", "“5,0 h” can be read in more than one way (Hour 5 or Hour 0)"], ["drug 0,50 h", "hour", "“0,50 h” can be read in more than one way (Hour 0.5 or Hour 50)"],
+    ["drug 1,000 h", "hour", "“1,000 h” can be read in more than one way (Hour 1 or Hour 1000)"], ["MCF7,24h", "hour", "“7,24h” can be read in more than one way (Hour 7.24 or Hour 24)"],
+    ["drug 1,2,24 h", "hour", "“1,2,24 h” can be read in more than one way"], ["siRNA no. 0,5 h", "hour", "“0,5 h” can be read in more than one way (Hour 0.5 or Hour 5)"], ["drug 1,5 days", "day", "“1,5 days” can be read in more than one way (Day 1.5 or Day 5)"],
+    ["drug day 1,5.1", "day", "“day 1,5” can be read in more than one way (Day 1.5 or Day 1)"], ["drug_day0,5", "day", "“day0,5” can be read in more than one way (Day 0.5 or Day 0)"], ["drug d3,1", "day", "“d3,1” can be read in more than one way (Day 3.1 or Day 3)"],
+    ["drug day -1,5", "day", "“day -1,5” can be read in more than one way (Day -1.5 or Day -1)"], ["drug day 1,2,3", "day", "“day 1,2,3” can be read in more than one way"], ["drug hour 1,5", "hour", "“hour 1,5” can be read in more than one way (Hour 1.5 or Hour 1)"],
+    ["day 21,5.2 RS", "day", "“day 21,5” can be read in more than one way (Day 21.5 or Day 21)"]
+  ],
+  "group": [
+    ["drug 1,5 h", null, "drug 1,5 h", "drug 1,5 h"], ["drug 1,5 h", 1.5, "drug", "drug · Hour 1.5"], ["drug 1,5 h", 5, "drug 1,", "drug 1, · Hour 5"], ["drug 2,5 h", 5, "drug 2,", "drug 2, · Hour 5"], ["drug 1,5 h", 3, "drug 1,5 h", "drug 1,5 h · Hour 3"],
+    ["drug 0,5 h", 0.5, "drug", "drug · Hour 0.5"], ["drug 0,5 h", 5, "drug 0,", "drug 0, · Hour 5"], ["drug day 1,5", 1.5, "drug", "drug · Day 1.5"], ["drug day 1,5", 1, "drug ,5", "drug ,5 · Day 1"],
+    ["drug 24 h", 24, "drug", "drug · Hour 24"], ["drug 24 h", 48, "drug", "drug · Hour 48"], ["drug 50 nM 1,5 h", 1.5, "drug 50 nM", "drug 50 nM · Hour 1.5"], ["1,5 h", 1.5, "1,5 h", "1,5 h · Hour 1.5"]
+  ],
+  "series": [
+    ["drug 0,5 h", "drug 0,", 0.5, "hour", "drug"], ["drug 0,5 h", "drug 0,", 5, "hour", "drug 0,"], ["drug day 2,0", "drug ,0", 2, "day", "drug"], ["drug 1,5 h", "drug 1,", null, "hour", "drug 1,5 h"],
+    ["LNP4_50_1,5h · 50 nM", "LNP4_50_1,5h · 50 nM", 1.5, "hour", "LNP4_50 · 50 nM"], ["LNP4_50_1,5h · 50 nM", "LNP4_50_1, · 50 nM", 1.5, "hour", "LNP4_50 · 50 nM"], ["LNP4_50_1,5h · 50 nM", "LNP4_50 · 50 nM", 5, "hour", "LNP4_50_1, · 50 nM"],
+    ["siRNA 1,5 h", "drug 1,5 h", 1.5, "hour", "drug"], ["siRNA 1,5 h", "my own label", 1.5, "hour", "my own label"], ["drug", "drug", 1.5, "hour", "drug"], ["drug 24 h", "drug 24 h", 24, "hour", "drug 24 h"]
+  ]
+}

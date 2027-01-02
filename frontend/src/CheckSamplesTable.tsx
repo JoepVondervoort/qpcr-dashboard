@@ -1,11 +1,12 @@
 import type {SampleMetadata} from './types'
 import type {CheckCondition,Culture} from './checkSamples'
 import {setupContext,type SetupSample} from './setupSamples'
+import {hasCommaTime} from './timeTokens'
 import {MeanCt,WellCount,WellDots} from './WellDots'
 
 export type ConditionEdits={
  treatmentOf:(condition:CheckCondition)=>string;metadata:(row:SetupSample)=>SampleMetadata;checks:Record<string,string>
- onTreatment:(condition:CheckCondition,value:string)=>void;onConcentration:(condition:CheckCondition,value:number|null)=>void
+ onTreatment:(condition:CheckCondition,value:string)=>void;onConcentration:(condition:CheckCondition,value:number|null)=>void;onTime:(condition:CheckCondition,value:number|null)=>void
 }
 type Props=ConditionEdits&{conditions:CheckCondition[];genes:string[];selected:string|null;onSelect:(key:string)=>void}
 
@@ -18,7 +19,9 @@ function ConditionCell({condition,...edits}:ConditionEdits&{condition:CheckCondi
   <i className="condition-swatch" style={{background:condition.fill}}/>
   <input aria-label={`Treatment for group ${key}`} size={Math.min(24,Math.max(9,treatment.length))} value={treatment} placeholder={mixed.treatment?'mixed':undefined} onChange={event=>edits.onTreatment(condition,event.target.value)}/>
   <input aria-label={`Concentration (nM) for group ${key}`} type="number" min="0" step="any" value={mixed.dose?'':metadata.concentration_nm??''} placeholder={mixed.dose?'mixed':'dose'} title={mixed.dose?'These cultures have different doses. A value here applies to all of them.':'Concentration in nM. Leave it empty when there is none.'} onChange={event=>edits.onConcentration(condition,event.target.value===''?null:Number(event.target.value))}/><span>nM</span></div>
-  {reasons.length>0&&<small className="name-check-badge" title={reasons.join('; ')}>check</small>}{metadata.timepoint!=null&&<small>{timeText(metadata)}</small>}{context&&<small>{context}</small>}</th>
+  {reasons.length>0&&<small className="name-check-badge" title={reasons.join('; ')}>check</small>}{samples.some(sample=>hasCommaTime(sample.name)||hasCommaTime(sample.metadata.condition))
+   ?<label className="condition-time">{metadata.time_unit==='hour'?'Hour':'Day'}<input aria-label={`Time for group ${key}`} type="number" step="any" value={metadata.timepoint??''} placeholder="time" title="The time in this sample name has a comma. Leave it empty when there is no time point." onChange={event=>edits.onTime(condition,event.target.value===''?null:Number(event.target.value))}/></label>
+   :metadata.timepoint!=null&&<small>{timeText(metadata)}</small>}{context&&<small>{context}</small>}</th>
 }
 
 function GeneCell({culture,assay}:{culture:Culture;assay:string}) {

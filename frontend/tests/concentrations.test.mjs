@@ -59,6 +59,6 @@ test('a saved result with a comma dose of an earlier version is out of date',()=
 })
 test('the dashboard says that an earlier version may have misread a dose',()=>{
  const base={staleCount:1,resultCount:1,qcFindings:0,draftDirty:false,confounded:false,mixedRoles:[]}
- assert.match(status.dashboardStatus({...base,misreadDoses:true}).items[0].text,/earlier version may have misread a dose with a comma.*Check the doses in step 1/)
+ assert.match(status.dashboardStatus({...base,misreadNumbers:true}).items[0].text,/earlier version may have misread a number with a comma.*Check the doses and time points in step 1/)
  assert.match(status.dashboardStatus(base).items[0].text,/samples, design or QC changed/)
 })

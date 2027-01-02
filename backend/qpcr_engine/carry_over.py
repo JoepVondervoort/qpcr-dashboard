@@ -11,7 +11,7 @@ from typing import Any, Iterable, NamedTuple
 
 from .layout import UNASSIGNED_SAMPLE
 from .review import instances, sample_instance_id
-from .sample_metadata import analysis_group, infer_sample_metadata
+from .sample_metadata import analysis_group, has_comma_time, infer_sample_metadata
 
 Record = dict[str, Any]
 Wells = dict[str, list[str]]
@@ -147,7 +147,8 @@ def _current_groups(settings: dict[str, Any], records: list[Record], annotations
     """The condition of each biological sample: as calculated before, unless its annotation changed since.
 
     Earlier versions left the cell line and confluency out of the name. Such a name is made again, so that a new
-    calculation keeps cell lines apart.
+    calculation keeps cell lines apart. So is a name with a comma in its time, which they made in another way: cultures
+    that were edited since would otherwise get another condition than the others.
     """
     saved, previous = settings.get("sample_groups", {}), settings.get("instance_metadata", {})
     groups = {}
@@ -158,7 +159,7 @@ def _current_groups(settings: dict[str, Any], records: list[Record], annotations
             continue
         changed = any(previous[key].get(k) != current.get(k) for k in _NAMES_A_CONDITION) if key in previous else key in edited
         outdated = key in previous and saved.get(name) == analysis_group({**previous[key], "cell_line": None, "confluency": None})
-        groups[name] = analysis_group(current) if changed or outdated or name not in saved else saved[name]
+        groups[name] = analysis_group(current) if changed or outdated or name not in saved or has_comma_time(current.get("condition") or "") else saved[name]
     return groups
 
 

@@ -2,7 +2,7 @@ import type {Experiment,RawRecord,SampleMetadata} from './types'
 import {sampleAnnotation,sampleKey} from './plotData'
 import {withoutConcentration} from './concentrations'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
-import {findTime,withoutTime} from './timeTokens'
+import {timeAt,withoutTime} from './timeTokens'
 import {UNASSIGNED} from './sampleNumbering'
 
 export type SetupSample={key:string;run:string;name:string;metadata:SampleMetadata;records:RawRecord[]}
@@ -41,7 +41,7 @@ export const setupContext=(metadata:SampleMetadata)=>[metadata.cell_line,metadat
 export function treatmentLabel(metadata:SampleMetadata,prefix=''):string {
  let label=withoutPrefix(metadata.series||metadata.condition,prefix)
  label=withoutConcentration(label)
- const time=findTime(label)
+ const time=timeAt(label,metadata)
  if(time)label=withoutTime(label,time)
  return label.replace(/^[\s_·,-]+|[\s_·,-]+$/g,'').replace(/_/g,' ')||'Samples'
 }

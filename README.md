@@ -69,12 +69,12 @@ Run each command in **PowerShell**.
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
-2. Download `qpcr_workbench-0.2.4-py3-none-any.whl` from the
+2. Download `qpcr_workbench-0.2.5-py3-none-any.whl` from the
    [latest release](https://github.com/JoepVondervoort/qpcr-dashboard/releases/latest)
    to your Downloads folder.
 3. Install the workbench, then close and reopen PowerShell:
    ```powershell
-   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.2.4-py3-none-any.whl"
+   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.2.5-py3-none-any.whl"
    ```
 4. Start it:
    ```powershell
@@ -273,8 +273,8 @@ remove it from the Git history.
    README and in [INSTALL.md](INSTALL.md) to match. A test checks that they agree.
 2. Commit, tag and push:
    ```bash
-   git tag v0.2.4
-   git push origin main v0.2.4
+   git tag v0.2.5
+   git push origin main v0.2.5
    ```
 3. The [checks workflow](.github/workflows/checks.yml) runs the tests, builds the
    wheel, installs and starts it on Windows and Linux, and publishes it as a GitHub
@@ -282,7 +282,7 @@ remove it from the Git history.
 
 Without GitHub Actions, build the wheel locally with `uv build --wheel` (requires
 Node.js; output in `dist/`) and publish it with
-`gh release create v0.2.4 dist/qpcr_workbench-0.2.4-py3-none-any.whl`.
+`gh release create v0.2.5 dist/qpcr_workbench-0.2.5-py3-none-any.whl`.
 
 Before a public release, rename the Python package from the generic `backend` to a
 distinctive import name, choose a license, and check the Git history for research

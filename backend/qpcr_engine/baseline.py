@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, NamedTuple
 
-from .sample_metadata import find_time, without_time
+from .sample_metadata import time_at, time_label, without_time
 
 
 class Baseline(NamedTuple):
@@ -14,14 +14,10 @@ class Baseline(NamedTuple):
     before: frozenset[str]
 
 
-def time_label(unit: str, value: float) -> str:
-    return f"{'Hour' if unit == 'hour' else 'Day'} {value:g}"
-
-
 def course_of(metadata: dict[str, Any]) -> str:
     """The time course a sample belongs to; names that are only a time point ("Day 7.1") share one."""
     series = str(metadata.get("series") or "")
-    token = find_time(series)
+    token = time_at(series, metadata.get("timepoint"), metadata.get("time_unit") or "day")
     return "" if token and not without_time(series, token).strip(" _-·") else series
 
 

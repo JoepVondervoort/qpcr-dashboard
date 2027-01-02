@@ -1,27 +1,19 @@
 import type {AnalysisResult,SampleMetadata} from './types'
+import {commaReadings} from './commaNumbers'
 
 // Mirrors backend/qpcr_engine/concentrations.py; tests/doseNames.json holds both to the same answers.
-// Numbers joined by commas are taken together, also right behind a letter or a point ("p21,50 nM"): `readings` decides what the comma means.
+// Numbers joined by commas are taken together, also right behind a letter or a point ("p21,50 nM"): commaNumbers decides what the comma means.
 const dosePattern=()=>/(?<!\d,)(?<!\d,-)(?:(?<![a-z0-9.])|(?<=[a-z.])(?=\d+(?:\.\d+)?,-?\d))(-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)*(?:e[+-]?\d+)?)\s*(pM|nM|[uµμ]M|mM|M)(?![a-z0-9])/gi
 const scales:Record<string,number>={pm:.001,nm:1,um:1000,'µm':1000,'μm':1000,mm:1e6,m:1e9}
-// "0,5" has one meaning. "0,50" has two: nobody needs that last zero, so it can be number 0 at a dose of 50.
-const BELOW_ONE=/^-?0,\d*[1-9](?:e[+-]?\d+)?$/i
-// A number right behind a letter, a point, a # or one of these words counts something: "LNP0,5 nM", "day 0,5 nM".
-const BEFORE_A_COUNT=/(?:[a-z.#]|(?<![a-z0-9])(?:days?|dag(?:en)?|div|dpt|hpt|dpi|hpi|hours?|hrs?|uur|uren|weeks?|wks?|weken|months?|maand(?:en)?|mins?|minutes?|minuten|secs?|seconds?|time|time\s*points?|tp|[dhtwpn]|no|nr|number|rep(?:licate)?s?|passages?|plates?|wells?|runs?|batch(?:es)?|lots?|exp(?:eriment)?s?|rounds?|cycles?|stages?|samples?|cultures?|clones?|donors?|groups?|guides?)[\s_:=.#+/-]*)$/i
-const DECIMAL=/^\d+,\d+(?:e[+-]?\d+)?$/i,THOUSANDS=/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/
 const addedDoses=()=>/ ?· (\d+(?:\.\d+)?(?:e[+-]?\d+)?) nM(?= · |$)/g
 
 /** What a dose in a name means in nM; null for `clear` when its comma can mean several things. `last` is the number after its last comma. */
 type Readings={clear:number|null;last:number|null}
 function readings(match:RegExpMatchArray):Readings {
- const number=match[1],nm=(value:string)=>Number((Number(value)*scales[match[2].toLowerCase()]).toPrecision(12))
- if(!number.includes(','))return {clear:nm(number),last:null}
- const behind=number.slice(number.lastIndexOf(',')+1),last=nm(behind),decimal=number.replace(',','.')
- if(BELOW_ONE.test(number)&&!BEFORE_A_COUNT.test(match.input!.slice(0,match.index)))return {clear:nm(decimal),last}
- const whole=[...(DECIMAL.test(number)?[nm(decimal)]:[]),...(THOUSANDS.test(number)?[nm(number.replace(/,/g,''))]:[])]
- // Nobody writes a dose of 0 as "00": "5,00 nM" has one meaning, "5,0 nM" can also be number 5 without the drug.
- const options=new Set([...whole,...(last>0||behind==='0'?[last]:[])])
- return {clear:whole.length>0&&options.size===1?whole[0]:null,last}
+ const nm=(value:number)=>Number((value*scales[match[2].toLowerCase()]).toPrecision(12))
+ if(!match[1].includes(','))return {clear:nm(Number(match[1])),last:null}
+ const {clear,alone}=commaReadings(match[1],match.input!.slice(0,match.index))
+ return {clear:clear==null?null:nm(clear),last:nm(alone)}
 }
 const dosesIn=(text:string)=>[...text.matchAll(dosePattern())]
 
@@ -44,9 +36,14 @@ export function withConcentration(label:string,value:number|null|undefined):stri
  }
  return found.length===1?label.replace(dosePattern(),concentrationLabel(value)):`${label} · ${concentrationLabel(value)}`
 }
+/** The name and the dose that withConcentration put behind it: "LNP4_24h", " · 50 nM". */
+export function splitAddedDose(label:string):[string,string] {
+ const added=label.match(/ · \d+(?:\.\d+)?(?:e[+-]?\d+)? nM$/)
+ return added?[label.slice(0,added.index),added[0]]:[label,'']
+}
 export function sampleConcentration(name:string,metadata:Partial<SampleMetadata>):number|null {
  return metadata.concentration_nm!==undefined?metadata.concentration_nm:inferConcentration(name)
 }
 export function analysisStale(result:AnalysisResult,revision:number):boolean {
- return result.context_revision!==revision||Boolean(result.requires_concentration_review||result.requires_context_review||result.requires_dose_review)
+ return result.context_revision!==revision||Boolean(result.requires_concentration_review||result.requires_context_review||result.requires_dose_review||result.requires_time_review)
 }

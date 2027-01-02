@@ -13,7 +13,8 @@ from statistics import mean
 from typing import Any, NamedTuple
 
 from .concentrations import requires_concentration_review
-from .contexts import requires_context_review, requires_dose_review
+from .contexts import requires_context_review
+from .outdated import requires_dose_review, requires_time_review
 from .review import measurement_id
 from .significance import TESTS
 from .statistics import NO_TEST_REASONS
@@ -28,6 +29,7 @@ REVISION_UNKNOWN = "Calculated by an earlier version that did not record the sam
 DOSES_NOT_MATCHED = "Calculated by an earlier version that did not match each dose with its own control. Check the controls in the app."
 CELL_LINES_POOLED = "Cultures of different cell lines or confluencies were calculated as one condition. Check the conditions in the app, then calculate again."
 DOSES_MISREAD = "An earlier version may have misread a dose with a comma in a sample name (0,5 nM as 5 nM). Check the doses in step 1 in the app, then calculate again."
+TIMES_MISREAD = "An earlier version may have misread a time point with a comma in a sample name (0,5 h as 5 hours). Check the time points in step 1 in the app, then calculate again."
 REPLACED = "Earlier calculation: the app has a newer result, or newer settings, for this gene."
 
 
@@ -97,6 +99,7 @@ def reasons_to_check(result: Result, revision: int, replaced: frozenset[tuple[st
             *([DOSES_NOT_MATCHED] if requires_concentration_review(result) else []),
             *([CELL_LINES_POOLED] if requires_context_review(result) else []),
             *([DOSES_MISREAD] if requires_dose_review(result) else []),
+            *([TIMES_MISREAD] if requires_time_review(result) else []),
             *([] if saved == revision else [REVISION_UNKNOWN if saved is None else OUT_OF_DATE])]
 
 

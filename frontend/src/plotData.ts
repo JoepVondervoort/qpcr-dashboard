@@ -1,5 +1,5 @@
 import type { SampleMetadata, AnalysisResult } from './types'
-import {findTime,splitReplicate,withoutTime} from './timeTokens'
+import {findTime,splitReplicate,timeAt,withoutTime} from './timeTokens'
 import {inferConcentration,sampleConcentration,withConcentration} from './concentrations'
 import {withContext} from './contextNames'
 
@@ -8,7 +8,7 @@ export const sampleSD = (values: number[]) => values.length > 1 ? Math.sqrt(valu
 export function suggestedMetadata(sample: string): SampleMetadata {
   const {condition,replicate} = splitReplicate(sample)
   const time = findTime(condition)
-  return {condition, replicate, series: time ? withoutTime(condition,time) || condition : condition,
+  return {condition, replicate, series: time?.value != null ? withoutTime(condition,time) || condition : condition,
     timepoint: time ? time.value : null, time_unit: time?.unit ?? 'day', concentration_nm:inferConcentration(condition)}
 }
 /** Short names per part: "HeLa · LAD_confluency_100%" is "HeLa · 100% confluency". */
@@ -68,7 +68,7 @@ export function analysisGroup(m:SampleMetadata):string {
  const condition=withConcentration(m.condition.trim(),m.concentration_nm)
  if(m.timepoint==null)return withContext(condition,m)
  // The time leaves the name before the cell line joins it: "D283" is a cell line, not day 283.
- const time=findTime(condition)
+ const time=timeAt(condition,m)
  const base=withContext((time?withoutTime(condition,time):condition).replace(/^[ _·-]+|[ _·-]+$/g,''),m)
  return `${base||m.series} · ${m.time_unit==='hour'?'Hour':'Day'} ${m.timepoint}`
 }

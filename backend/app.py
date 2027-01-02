@@ -29,9 +29,9 @@ from backend.qpcr_engine.carry_over import carried_settings, sample_wells, wells
 from backend.qpcr_engine.comparisons import FAMILIES, all_controls, plan_comparisons
 from backend.qpcr_engine.concentrations import infer_concentration
 from backend.qpcr_engine.confirmation import Reading, reading_of, waiting_reason, with_open_questions
-from backend.qpcr_engine.contexts import mark_for_review, requires_review
+from backend.qpcr_engine.outdated import mark_for_review, requires_review
 from backend.qpcr_engine.statistics import correct_together
-from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, checked_doses, name_checks, quality_flag_id, replicate_questions, unchecked_doses
+from backend.qpcr_engine.review import sample_instance_id, measurement_id, instances, assess_quality, canonical_hash, checked_numbers, name_checks, quality_flag_id, replicate_questions, unchecked_numbers
 from backend.qpcr_engine.experiment_type import analysis_type_state, experiment_texts, measured_assays
 from backend.qpcr_engine.excel_export import MIME_TYPE, Export, MissingPackage, workbook_bytes
 from backend.qpcr_engine.library import condition_results, current_results
@@ -231,6 +231,11 @@ def resolved_sample_metadata(records: list[dict[str, Any]], overrides: dict[str,
     return suggestions
 
 
+def _numbers_checked(metadata: dict[str, Any]) -> list[str]:
+    """Version 0.2.4 kept only doses, under a name of their own."""
+    return [*metadata.get("doses_checked", []), *metadata.get("numbers_checked", [])]
+
+
 def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, allow_draft: bool = False) -> dict[str, Any]:
     metadata = experiment["metadata"]
     if payload.comparison_controls:
@@ -258,9 +263,9 @@ def analysis_context(experiment: dict[str, Any], payload: AnalysisRequest, *, al
     if not allow_draft and annotations != experiment['sample_instances']:
         raise HTTPException(status_code=409,detail="Save the run-specific sample mapping before analysis; the request contains unsaved assignments.")
     run_records = [r for r in experiment["raw_records"] if r.get("run_id") == payload.run_id]
-    misread = [] if allow_draft else list(dict.fromkeys(unchecked_doses(run_records, metadata.get("sample_metadata", {}), metadata.get("sample_instances", {}), metadata.get("doses_checked", [])).values()))
+    misread = [] if allow_draft else list(dict.fromkeys(unchecked_numbers(run_records, metadata.get("sample_metadata", {}), metadata.get("sample_instances", {}), _numbers_checked(metadata)).values()))
     if misread:
-        raise HTTPException(status_code=409, detail=f"Check the doses in step 1 first, then save. {' '.join(misread[:3])}")
+        raise HTTPException(status_code=409, detail=f"Check these sample names in step 1 first, then save. {' '.join(misread[:3])}")
     expected_controls={r['sample'] for r in run_records if annotations[sample_instance_id(r['run_id'],r['sample'])].get('role')=='technical_control'}
     if payload.technical_control_samples is not None and set(payload.technical_control_samples)!=expected_controls:
         raise HTTPException(status_code=409,detail='Save technical-control role changes in the run-specific sample mapping before analysis.')
@@ -718,7 +723,7 @@ def get_experiment(project_id: str, experiment_id: str) -> dict[str, Any]:
         "raw_records": [{**r, 'measurement_id':measurement_id(r), 'sample_instance_id':sample_instance_id(r.get('run_id',''),r['sample'])} for r in records],
         "sample_instances": annotations,
         "analysis_setup_drafts": metadata.get('analysis_setup_drafts', {}),
-        "name_checks": name_checks(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{}), metadata.get('doses_checked',[])),
+        "name_checks": name_checks(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{}), _numbers_checked(metadata)),
         "replicate_questions": replicate_questions(records, metadata.get('sample_metadata',{}), metadata.get('sample_instances',{})),
         "analysis_type": _analysis_type(row["name"], row["original_filename"], read_json_column(row["parsed_summary"]), records, metadata, _annotated_control(annotations)),
         "quality": quality,
@@ -935,7 +940,7 @@ def update_sample_instances(project_id: str, experiment_id: str, payload: dict[s
             raise HTTPException(status_code=422,detail='Biological sample instances require a condition and series label.')
     metadata=experiment['metadata']
     metadata['sample_instances']={**metadata.get('sample_instances',{}),**{k:v.model_dump() for k,v in payload.items()}}
-    metadata['doses_checked']=checked_doses(metadata.get('doses_checked',[]),{k:v.model_dump() for k,v in payload.items()})
+    metadata['numbers_checked']=checked_numbers(_numbers_checked(metadata),{k:v.model_dump() for k,v in payload.items()})
     metadata['context_revision']=metadata.get('context_revision',0)+1
     metadata.setdefault('audit_events',[]).append({'at':utc_now(),'action':'sample_instances_updated','instances':list(payload),'before':{k:experiment['sample_instances'][k] for k in payload},'after':{k:v.model_dump() for k,v in payload.items()}})
     save_experiment_metadata(project_id,experiment_id,metadata)

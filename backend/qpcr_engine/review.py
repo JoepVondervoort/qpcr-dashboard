@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from typing import Any
 from .concentrations import misread_doses
-from .sample_metadata import infer_sample_metadata, suffix_replicates
+from .sample_metadata import condition_of, infer_sample_metadata, misread_times, series_at, suffix_replicates
 from .sample_roles import is_technical_control
 
 
@@ -23,6 +23,7 @@ def instances(records, legacy=None, overrides=None):
         name = str(row['sample']); key = sample_instance_id(str(row.get('run_id','')), name)
         inferred = {k: v for k, v in infer_sample_metadata(name).items() if k != 'name_check'}
         value = {**inferred, **(legacy or {}).get(name, {}), **(overrides or {}).get(key, {})}
+        if value.get('series'): value['series'] = series_at(value)
         value.setdefault('biological_unit_id', '')
         value.setdefault('cell_line', None)
         value.setdefault('confluency', None)
@@ -71,33 +72,39 @@ def replicate_questions(records, legacy=None, overrides=None) -> dict[str, dict[
     return questions
 
 
-def _misread_doses(name: str, annotation: dict[str, Any]) -> dict[str, str]:
-    """A sample that got another name keeps its condition, so both can hold the dose."""
-    dose = annotation.get('concentration_nm')
-    return {} if annotation.get('role') == 'technical_control' else {**misread_doses(annotation.get('condition') or '', dose), **misread_doses(name, dose)}
+def _misread(name: str, annotation: dict[str, Any]) -> dict[str, str]:
+    """Doses and time points, as written, that an earlier version may have misread: each with a question.
+
+    A sample that got another name keeps its condition, so both can hold the number.
+    """
+    if annotation.get('role') == 'technical_control':
+        return {}
+    dose, time = annotation.get('concentration_nm'), (annotation.get('timepoint'), annotation.get('time_unit') or 'day')
+    return {written: question for text in (annotation.get('condition') or '', condition_of(name))
+            for written, question in {**misread_doses(text, dose), **misread_times(text, *time)}.items()}
 
 
-def unchecked_doses(records, legacy=None, overrides=None, checked=()) -> dict[str, str]:
-    """Saved doses that versions before 0.2.4 may have misread ("0,5 nM" as 5 nM), until step 1 is saved with the dose in view."""
+def unchecked_numbers(records, legacy=None, overrides=None, checked=()) -> dict[str, str]:
+    """Saved doses and times that an earlier version may have misread ("0,5 nM" as 5 nM), until step 1 is saved with them in view."""
     found = {}
     for key, annotation in instances(records, legacy, overrides).items():
         name = json.loads(key)[1]
         if key in (overrides or {}) or name in (legacy or {}):
-            questions = [question for dose, question in _misread_doses(name, annotation).items() if dose not in checked]
-            found.update({key: f'{questions[0]}. Check the concentration.'} if questions else {})
+            questions = [question for written, question in _misread(name, annotation).items() if written not in checked]
+            found.update({key: ' '.join(questions)} if questions else {})
     return found
 
 
-def checked_doses(before, saved: dict[str, dict[str, Any]]) -> list[str]:
-    """The doses, as written in the names, that the scientist saw in step 1 and kept: "2,50 nM" is 50 nM."""
-    return sorted({*before, *(dose for key, annotation in saved.items() for dose in _misread_doses(json.loads(key)[1], annotation))})
+def checked_numbers(before, saved: dict[str, dict[str, Any]]) -> list[str]:
+    """The doses and times, as written in the names, that the scientist saw in step 1 and kept: "2,50 nM" is 50 nM."""
+    return sorted({*before, *(written for key, annotation in saved.items() for written in _misread(json.loads(key)[1], annotation))})
 
 
 def name_checks(records, legacy=None, overrides=None, checked=()) -> dict[str, str]:
-    """What the scientist should confirm: suggestions read from unusual sample names, and doses saved by a version that could misread them."""
+    """What the scientist should confirm: suggestions read from unusual sample names, and numbers saved by a version that could misread them."""
     unanswered = _unanswered(records, legacy, overrides)
     endings = _replicate_endings(unanswered)
-    checks = unchecked_doses(records, legacy, overrides, checked)
+    checks = unchecked_numbers(records, legacy, overrides, checked)
     for key, (_, name) in unanswered.items():
         questions = [infer_sample_metadata(name).get('name_check')]
         if key in endings:

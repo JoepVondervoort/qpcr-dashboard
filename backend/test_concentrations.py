@@ -11,7 +11,7 @@ from scipy import stats
 
 from backend.qpcr_engine import import_qpcr_file, summarize_results
 from backend.qpcr_engine.concentrations import infer_concentration, requires_concentration_review, with_concentration
-from backend.qpcr_engine.contexts import mark_for_review, requires_review
+from backend.qpcr_engine.outdated import mark_for_review, requires_review
 from backend.qpcr_engine.review import instances
 from backend.qpcr_engine.sample_metadata import analysis_group, infer_sample_metadata
 from backend.qpcr_engine.statistics import holm
@@ -294,4 +294,4 @@ def test_a_saved_result_with_a_comma_dose_from_an_earlier_version_is_out_of_date
         assert "requires_dose_review" not in mark_for_review(saved(name, dose, "3.7"))
     for name, dose in (("drug 0.5 nM", .5), ("drug, 50 nM", 50), ("drug 2,50 nM", 2.5), ("drug 0,5", None), ("drug 50 nM", 50)):
         assert "requires_dose_review" not in mark_for_review(saved(name, dose)), name
-    assert calculate()["method_version"] == "3.7"
+    assert calculate()["method_version"] == "3.8"

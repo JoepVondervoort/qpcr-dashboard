@@ -414,8 +414,13 @@ QC / no-template controls cannot be comparison controls.
 
 **Concentrations.** Explicit molar units in sample names (for example `50nM`, `150 nM` or
 `0.05 µM`) are read into **Concentration (nM)** in **Check samples**, where you can correct
-them. Bare numbers without units are not guessed as concentrations. A concentration is
-optional. You may compare a condition with a control at another concentration, or of another
+them. Bare numbers without units are not guessed as concentrations. A decimal comma is read when it
+has one meaning: `0,5 nM` is 0.5 nM. `2,50 nM` can be 2.5 nM, or number 2 at 50 nM, and the 0 in
+`day 0,5 nM` or `0,50 nM` can be a day or a number. The dose then stays empty, and **Check samples**
+says what it can be and asks you to fill it in. The name itself stays as you typed it; a dose it does
+not show is added behind it. Versions before 0.2.4 read `0,5 nM` as 5 nM. Results with such a dose are
+marked out of date. If the dose was also saved in **Check samples**, you are asked to check it there
+before you can calculate again. A concentration is optional. You may compare a condition with a control at another concentration, or of another
 cell line; the table, the result and its exports then say so.
 
 **Save and go to step 3** saves the comparison choices in the experiment without

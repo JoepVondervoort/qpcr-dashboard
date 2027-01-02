@@ -1,0 +1,26 @@
+{
+  "read": [
+    ["drug 0,5 nM", 0.5], ["drug_0,5nM.1", 0.5], ["SCN1A-0,25 nM", 0.25], ["0,05 µM drug", 50], ["drug 0,125 nM", 0.125], ["drug 0,5e-1 uM", 50], ["(0,1 nM)", 0.1],
+    ["drug 0.5 nM", 0.5], ["drug 50 nM", 50], ["drug, 50 nM", 50], ["drug A,50 nM", 50], ["siRNA 2, 50 nM", 50], ["day 0, 50 nM", 50], ["drug 0,5 nM + 0.5 nM", 0.5],
+    ["drug 0,5 nM + DOX 2,5 uM", null], ["drug 0,5 nM and 50 nM", null], ["drug 0,5 nM · 5 nM", null], ["drug -0,5 nM", null], ["drug 0,5", null], ["NM_0,5", null],
+    ["drug 0,0 nM", 0], ["day 0,0 nM", 0], ["drug 5,00 nM", 5], ["gene 0,5 nM", 0.5], ["guided 0,5 nM", 0.5]
+  ],
+  "unclear": [
+    "drug 2,50 nM", "drug 2,5 nM", "drug 12,5 nM", "drug 1,000 nM", "drug 1,000.5 nM", "drug 1.5,50 nM", "drug 1,5,50 nM", "drug 0,50 nM", "LNP 0,100 nM", "drug 2,-50 nM",
+    "p21,50 nM", "DOX0,5 nM", "siRNA no.2,50 nM", "Exp.3,50 nM", "no.0,5 nM",
+    "day 0,50 nM", "Day 0,5 nM", "day_0,5 nM", "day-0,5 nM", "cells_d 0,5nM", "week 0,5 nM", "t=0,5 nM", "timepoint 0,5 nM", "time point 0,5 nM", "dag 0,5 nM", "min 0,5 nM", "hpt 0,5 nM", "plate 0,5 nM",
+    "iNeurons DIV 0,5 nM", "DIV0,5 nM", "dpi 0,5 nM", "hpi_0,5 nM", "uren 0,5 nM", "minuten 0,5 nM", "maand 0,5 nM", "clone 0,5 nM", "donor 0,5 nM", "well 0,5 nM", "group 0,5 nM",
+    "stage 0,5 nM", "guide 0,5 nM", "siRNA #0,5 nM", "day+0,5 nM", "day/0,5 nM", "day. 0,5 nM", "drug 5,0 nM"
+  ],
+  "label": [
+    ["drug 0,5 nM", 0.5, "drug 0,5 nM"], ["drug 0,5 nM", 5, "drug 0,5 nM · 5 nM"], ["drug 0,5 nM · 5 nM", 0.5, "drug 0,5 nM"],
+    ["drug 2,50 nM", 50, "drug 2,50 nM"], ["drug 2,50 nM", 2.5, "drug 2,50 nM · 2.5 nM"], ["drug 2,50 nM · 2.5 nM", 50, "drug 2,50 nM"],
+    ["drug 2,50 nM", 10, "drug 2,50 nM · 10 nM"], ["drug 2,50 nM · 10 nM", 20, "drug 2,50 nM · 20 nM"],
+    ["drug 2, 50 nM", 50, "drug 2, 50 nM"], ["drug 2, 50 nM", 10, "drug 2, 10 nM"], ["drug 1,000 nM", 1000, "drug 1,000 nM · 1000 nM"],
+    ["p21,50 nM", 50, "p21,50 nM"], ["DOX0,5 nM", 0.5, "DOX0,5 nM · 0.5 nM"], ["drug 2,50 uM", 50000, "drug 2,50 uM"],
+    ["drug 0,5 nM + DOX 2 uM", 0.5, "drug 0,5 nM + DOX 2 uM · 0.5 nM"], ["p21 25 nM + DOX 1 uM", 25, "p21 25 nM + DOX 1 uM · 25 nM"],
+    ["drug 2,50 nM · 2.5 nM · Day 3", 2.5, "drug 2,50 nM · 2.5 nM · Day 3"], ["HeLa · drug 0,5 nM · 5 nM · Hour 24", 5, "HeLa · drug 0,5 nM · 5 nM · Hour 24"],
+    ["drug 0,5 nM_· 5 nM · Day 7", 5, "drug 0,5 nM_· 5 nM · Day 7"], ["drug 1,5 mM", 1500000, "drug 1,5 mM · 1500000 nM"], ["drug 1,5 mM · 1.5e+06 nM", 1500000, "drug 1,5 mM · 1.5e+06 nM"], ["drug 2 nM", 1500000, "drug 1500000 nM"],
+    ["drug 0,5 nM", 0.1234567, "drug 0,5 nM · 0.1234567 nM"]
+  ]
+}

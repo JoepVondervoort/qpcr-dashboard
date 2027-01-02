@@ -4,19 +4,77 @@ from __future__ import annotations
 import json
 import math
 import re
-from typing import Any
+from decimal import Decimal
+from typing import Any, NamedTuple
 
-_DOSE = re.compile(r"(?<![a-z0-9.])(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(pM|nM|[uµμ]M|mM|M)(?![a-z0-9])", re.I)
+# A number and a molar unit. Numbers joined by commas are taken together, also right behind a letter or a point
+# ("p21,50 nM", "no.2,50 nM"): what the comma means is decided in _readings.
+_DOSE = re.compile(r"(?<!\d,)(?<!\d,-)(?:(?<![a-z0-9.])|(?<=[a-z.])(?=\d+(?:\.\d+)?,-?\d))"
+                   r"(-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)*(?:e[+-]?\d+)?)\s*(pM|nM|[uµμ]M|mM|M)(?![a-z0-9])", re.I)
 _SCALE = {"pm": .001, "nm": 1., "um": 1000., "µm": 1000., "μm": 1000., "mm": 1_000_000., "m": 1_000_000_000.}
+# "0,5" has one meaning. "0,50" has two: nobody needs that last zero, so it can be number 0 at a dose of 50.
+_BELOW_ONE = re.compile(r"-?0,\d*[1-9](?:e[+-]?\d+)?", re.I)
+_DECIMAL = re.compile(r"\d+,\d+(?:e[+-]?\d+)?", re.I)
+_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+# A number right behind a letter, a point, a # or one of these words counts something: "LNP0,5 nM", "day 0,5 nM".
+_BEFORE_A_COUNT = re.compile(r"(?:[a-z.#]|(?<![a-z0-9])(?:days?|dag(?:en)?|div|dpt|hpt|dpi|hpi|hours?|hrs?|uur|uren|weeks?|wks?|weken|months?|maand(?:en)?|mins?|minutes?|minuten|secs?|seconds?|time|time\s*points?|tp|[dhtwpn]|no|nr|number|rep(?:licate)?s?|passages?|plates?|wells?|runs?|batch(?:es)?|lots?|exp(?:eriment)?s?|rounds?|cycles?|stages?|samples?|cultures?|clones?|donors?|groups?|guides?)[\s_:=.#+/-]*)$", re.I)
+_ADDED_DOSE = re.compile(r" ?· (\d+(?:\.\d+)?(?:e[+-]?\d+)?) nM(?= · |$)")
+
+
+class _Readings(NamedTuple):
+    """What a dose in a name means in nM, or None for `clear` when it can be one of `options`. `last` is the number after its last comma."""
+    clear: float | None
+    options: tuple[float, ...] = ()
+    last: float | None = None
+
+
+def _readings(match: re.Match[str]) -> _Readings:
+    number, scale = match[1], _SCALE[match[2].lower()]
+
+    def nm(value: str) -> float:
+        return float(f"{float(value) * scale:.12g}")
+
+    if "," not in number:
+        return _Readings(nm(number))
+    behind, decimal = number.rpartition(",")[2], number.replace(",", ".")
+    last = nm(behind)
+    if _BELOW_ONE.fullmatch(number) and not _BEFORE_A_COUNT.search(match.string[:match.start()]):
+        return _Readings(nm(decimal), (), last)
+    whole = [*([decimal] if _DECIMAL.fullmatch(number) else []), *([number.replace(",", "")] if _THOUSANDS.fullmatch(number) else [])]
+    # Nobody writes a dose of 0 as "00": "5,00 nM" has one meaning, "5,0 nM" can also be number 5 without the drug.
+    options = tuple(dict.fromkeys([*map(nm, whole), *([last] if last > 0 or behind == "0" else [])]))
+    return _Readings(options[0] if whole and len(options) == 1 else None, options, last)
 
 
 def infer_concentration(text: str) -> float | None:
-    values = {float(f"{float(m[1]) * _SCALE[m[2].lower()]:.12g}") for m in _DOSE.finditer(text)}
-    return next(iter(values)) if len(values) == 1 and all(math.isfinite(v) and v >= 0 for v in values) else None
+    values = {_readings(m).clear for m in _DOSE.finditer(text)}
+    value = next(iter(values)) if len(values) == 1 else None
+    return value if value is not None and math.isfinite(value) and value >= 0 else None
 
 
 def has_concentration(text: str) -> bool:
     return bool(_DOSE.search(text))
+
+
+def unclear_concentration(text: str) -> str | None:
+    """The first dose whose comma can mean several things, with what it can be: “2,50 nM” … (2.5 nM or 50 nM)."""
+    for match in _DOSE.finditer(text):
+        clear, options, _ = _readings(match)
+        if clear is None:
+            named = f" ({' or '.join(map(concentration_label, options))})" if len(options) > 1 else ""
+            return f"“{match[0]}” can be read in more than one way{named}"
+    return None
+
+
+def misread_doses(text: str, dose: float | None) -> dict[str, str]:
+    """The doses in a name that versions before 0.2.4 read as this dose because of their comma ("0,5 nM" as 5 nM), with what else they can mean."""
+    found = {}
+    for match in _DOSE.finditer(text):
+        clear, options, last = _readings(match)
+        if last is not None and last == dose != clear:
+            others = " or ".join(concentration_label(value) for value in (options if clear is None else (clear,)) if value != dose)
+            found[match[0]] = f"“{match[0]}” is saved as {concentration_label(last)}{f', but can mean {others}' if others else ''}"
+    return found
 
 
 def concentration_of(sample: str, metadata: dict[str, Any] | None = None) -> float | None:
@@ -32,14 +90,24 @@ def concentration_of(sample: str, metadata: dict[str, Any] | None = None) -> flo
 
 
 def concentration_label(value: float) -> str:
-    return f"{value:g} nM"
+    """Every digit and no exponent, as the frontend writes it: 1500000 nM."""
+    return f"{format(Decimal(repr(float(value))).normalize(), 'f')} nM"
 
 
 def with_concentration(label: str, value: float | None) -> str:
     if value is None or infer_concentration(label) == value or label.endswith(f" · {concentration_label(value)}"):
         return label
+    found = list(_DOSE.finditer(label))
+    if any("," in match[1] for match in found):
+        # A name with a comma stays as it was typed: rewriting it could give two conditions the same name.
+        if any(float(added) == value for added in _ADDED_DOSE.findall(label)):
+            return label
+        name = _ADDED_DOSE.sub("", label)
+        doses = [_readings(match) for match in _DOSE.finditer(name)]
+        said = infer_concentration(name) == value or len(doses) == 1 and doses[0].clear is None and doses[0].last == value
+        return name if said else f"{name} · {concentration_label(value)}"
     # Explicit corrections to the concentration field also correct a dose in its display label.
-    if len(list(_DOSE.finditer(label))) == 1:
+    if len(found) == 1:
         return _DOSE.sub(concentration_label(value), label, count=1)
     return f"{label} · {concentration_label(value)}"
 

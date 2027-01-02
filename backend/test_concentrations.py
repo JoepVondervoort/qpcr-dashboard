@@ -2,6 +2,7 @@
 import copy
 import csv
 import io
+import json
 from pathlib import Path
 from statistics import mean
 
@@ -9,9 +10,10 @@ import pytest
 from scipy import stats
 
 from backend.qpcr_engine import import_qpcr_file, summarize_results
-from backend.qpcr_engine.concentrations import infer_concentration, requires_concentration_review
+from backend.qpcr_engine.concentrations import infer_concentration, requires_concentration_review, with_concentration
+from backend.qpcr_engine.contexts import mark_for_review, requires_review
 from backend.qpcr_engine.review import instances
-from backend.qpcr_engine.sample_metadata import infer_sample_metadata
+from backend.qpcr_engine.sample_metadata import analysis_group, infer_sample_metadata
 from backend.qpcr_engine.statistics import holm
 
 
@@ -232,3 +234,64 @@ def test_colleague_workbook_has_three_separate_scrambled_baselines():
         assert len(row['baseline_samples']) == 2
         assert all('Scrambled' in name and infer_concentration(name) == row['concentration_nm'] for name in row['baseline_samples'])
     assert len(instances(rows)) == 13
+
+
+# One list for both languages: the interface suggests the doses that the calculation uses.
+DOSE_NAMES = json.loads((Path(__file__).resolve().parents[1] / "frontend" / "tests" / "doseNames.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("label,value", DOSE_NAMES["read"])
+def test_a_dose_with_a_comma_is_read_only_when_it_is_clear(label, value):
+    """0,5 nM is half a nanomolar; 2,50 nM can also be number 2 at 50 nM, and is never guessed."""
+    assert infer_concentration(label) == value
+
+
+@pytest.mark.parametrize("label", DOSE_NAMES["unclear"])
+def test_an_unclear_dose_is_asked_about_with_both_readings(label):
+    metadata = infer_sample_metadata(label)
+    assert infer_concentration(label) is None and "concentration_nm" not in metadata
+    assert "can be read in more than one way" in metadata["name_check"]
+
+
+def test_the_question_names_what_the_dose_can_be():
+    assert "“2,50 nM” can be read in more than one way (2.5 nM or 50 nM)" in infer_sample_metadata("drug 2,50 nM.1")["name_check"]
+    assert "“0,05 µM” can" not in infer_sample_metadata("drug 0,05 µM.1").get("name_check", "")
+    assert "“2,5 µM” can be read in more than one way (2500 nM or 5000 nM)" in infer_sample_metadata("drug 2,5 µM.1")["name_check"]
+
+
+@pytest.mark.parametrize("label,value,expected", DOSE_NAMES["label"])
+def test_a_filled_in_dose_loses_nothing_of_the_name(label, value, expected):
+    assert with_concentration(label, value) == expected
+    assert with_concentration(expected, value) == expected
+
+
+def group_of(name, dose):
+    """The condition of a culture as the app makes it: from its name, with the dose that was filled in."""
+    return analysis_group({**infer_sample_metadata(name), "concentration_nm": dose})
+
+
+def test_a_name_with_a_comma_never_shares_a_condition_with_another_name_or_dose():
+    names = ["drug 0,5 nM", "drug 1,50 nM", "drug 2,50 nM", "drug 2,5 nM", "drug day 0,5 nM", "drug day 0,25 nM", "drug day 0,50 nM", "p21,50 nM", "p22,50 nM"]
+    given = [(name, dose) for name in names for dose in (.25, .5, 1.5, 2.5, 5, 50)]
+    groups = {group_of(name, dose) for name, dose in given}
+    assert len(groups) == len(given)
+    assert not groups & {group_of(f"drug {dose} nM", dose) for dose in (.5, 5, 50)}
+
+
+def test_correcting_a_dose_keeps_the_names_apart_and_does_not_make_them_longer():
+    first = [analysis_group({**infer_sample_metadata(name), "concentration_nm": dose}) for name, dose in (("drug 1,50 nM", 1.5), ("drug 2,50 nM", 2.5))]
+    assert [with_concentration(label, 50) for label in first] == ["drug 1,50 nM", "drug 2,50 nM"]
+
+
+def test_a_saved_result_with_a_comma_dose_from_an_earlier_version_is_out_of_date():
+    """Earlier versions read 0,5 nM as 5 nM and 2,50 nM as 50 nM without a question."""
+    def saved(name, dose, version="3.6"):
+        return {"method_version": version, "baseline_matching": "condition", "samples": [{"sample": f"{name}.1", "concentration_nm": dose}]}
+    for name, dose in (("drug 0,5 nM", 5), ("drug 2,50 nM", 50), ("day 0,50 nM", 50), ("drug 0,5 µM", 5000)):
+        assert mark_for_review(saved(name, dose)).get("requires_dose_review") is True, name
+        assert requires_review(saved(name, dose))
+        # Calculated again, the dose was read or filled in by the scientist.
+        assert "requires_dose_review" not in mark_for_review(saved(name, dose, "3.7"))
+    for name, dose in (("drug 0.5 nM", .5), ("drug, 50 nM", 50), ("drug 2,50 nM", 2.5), ("drug 0,5", None), ("drug 50 nM", 50)):
+        assert "requires_dose_review" not in mark_for_review(saved(name, dose)), name
+    assert calculate()["method_version"] == "3.7"

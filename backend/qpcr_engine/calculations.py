@@ -235,7 +235,7 @@ def summarize_results(
                                   chosen_controls=[s for controls in plan.controls.values() for s in controls], own_controls=plan.mode == "condition",
                                   sample_metadata=sample_metadata)
     return {
-        "method_version": "3.6",
+        "method_version": "3.7",
         "baseline_matching": plan.mode,
         # Under the labels of this result, which name a dose the scientist recorded separately.
         "comparison_controls": {biological_groups[s]: comparison_controls[g] for s, g in (sample_groups or {}).items()

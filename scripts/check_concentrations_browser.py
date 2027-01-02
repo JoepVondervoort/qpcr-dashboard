@@ -144,6 +144,36 @@ def check_culture_view(page):
     expect(page.get_by_label('Gene on the plate', exact=True)).to_have_value('RPL32')
 
 
+def check_comma_doses(page, base, project):
+    """A comma with one meaning is read; otherwise the dose stays empty, both readings are named, and the names stay as typed, so drug 1 and drug 2 stay apart."""
+    names = ['drug 0,5 nM', 'drug 1,50 nM', 'drug 2,50 nM', 'ctrl 50 nM']
+    wells = [f'{"ABCD"[g * 2 + r]}{c * 2 + k + 1};{name}.{k + 1};{gene};{base_ct + c},{k}{r}' for g, (gene, base_ct) in enumerate([('T', 26), ('GAPDH', 18)])
+             for c, name in enumerate(names) for k in range(2) for r in range(2)]
+    upload = page.request.post(f'{base}/api/projects/{project}/upload', multipart={'name': 'Comma doses', 'file': {
+        'name': 'doses.csv', 'mimeType': 'text/csv', 'buffer': '\n'.join(['Well;Sample Name;Target Name;CT', *wells]).encode()}})
+    assert upload.ok, upload.text()
+    fields = page.locator('.condition-cell')
+    def expect_fields(expected):
+        expect(fields).to_have_count(len(expected))
+        for cell, (treatment, dose) in zip(fields.all(), expected):
+            expect(cell.locator('input').nth(0)).to_have_value(treatment)
+            expect(cell.locator('input').nth(1)).to_have_value(dose)
+    def open_setup():
+        page.goto(base)
+        page.get_by_text('Comma doses', exact=True).first.click()
+        page.get_by_role('button', name='Set up analysis', exact=True).click()
+    open_setup()
+    expect_fields([('drug', '0.5'), ('drug 1,50 nM', ''), ('drug 2,50 nM', ''), ('ctrl', '50')])
+    expect(page.locator('.name-checks')).to_contain_text('“2,50 nM” can be read in more than one way (2.5 nM or 50 nM)')
+    for row in (1, 2):
+        fields.nth(row).locator('input').nth(1).fill('50')
+    page.get_by_role('button', name='Save and go to step 2', exact=True).click()
+    for name in ('drug 1,50 nM', 'drug 2,50 nM'):
+        expect(page.locator('.comparison-table tbody tr > :first-child').filter(has_text=name)).to_have_count(1)
+    open_setup()
+    expect_fields([('drug', '0.5'), ('drug 1,50 nM', '50'), ('drug 2,50 nM', '50'), ('ctrl', '50')])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workbook', type=Path)
@@ -315,9 +345,10 @@ def main():
                 check_culture_view(page)
                 check_unnamed_stability(page, base, project['id'], scratch)
                 check_read_stability(page, base, project['id'], scratch)
+                check_comma_doses(page, base, project['id'])
                 assert not errors, errors
                 browser.close()
-                print('Browser passed: stability figures from the plate pattern or per well when it is unclear, cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
+                print('Browser passed: stability figures from the plate pattern or per well when it is unclear, cultures linked to their wells on the plate, one message per failed gene, cultures beside their controls, failed-save recovery, suggested controls, matched doses, doses with a comma read or asked about, a control at another dose with its warning, missing-Ct warning, saved setup after reload, explicit review/calculation and responsive layout.')
         finally:
             server.terminate()
             server.wait(timeout=15)

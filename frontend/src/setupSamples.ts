@@ -1,5 +1,6 @@
 import type {Experiment,RawRecord,SampleMetadata} from './types'
 import {sampleAnnotation,sampleKey} from './plotData'
+import {withoutConcentration} from './concentrations'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
 import {findTime,withoutTime} from './timeTokens'
 import {UNASSIGNED} from './sampleNumbering'
@@ -39,10 +40,10 @@ export const setupPrefix=(rows:SetupSample[])=>sharedPrefix(rows.filter(row=>row
 export const setupContext=(metadata:SampleMetadata)=>[metadata.cell_line,metadata.confluency].filter(Boolean).join(' · ')
 export function treatmentLabel(metadata:SampleMetadata,prefix=''):string {
  let label=withoutPrefix(metadata.series||metadata.condition,prefix)
- label=label.replace(/(?<![a-z0-9.])-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s*(?:pM|nM|[uµμ]M|mM|M)(?![a-z0-9])/gi,'')
+ label=withoutConcentration(label)
  const time=findTime(label)
  if(time)label=withoutTime(label,time)
- return label.replace(/^[\s_·-]+|[\s_·-]+$/g,'').replace(/_/g,' ')||'Samples'
+ return label.replace(/^[\s_·,-]+|[\s_·,-]+$/g,'').replace(/_/g,' ')||'Samples'
 }
 export function controlChoices(rows:SetupSample[],prefix:string):ControlChoice[] {
  const choices=new Map<string,ControlChoice>()

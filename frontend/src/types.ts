@@ -92,6 +92,8 @@ export type AnalysisResult = {
   requires_concentration_review?: boolean
   /** Cultures of different cell lines or confluencies were calculated as one condition. */
   requires_context_review?: boolean
+  /** An earlier version misread a dose with a comma in a sample name. */
+  requires_dose_review?: boolean
   baseline_matching?: 'shared'|'concentration'|'condition'
   /** Condition -> control samples, when the scientist chose them per condition. */
   comparison_controls?: Record<string,string[]>

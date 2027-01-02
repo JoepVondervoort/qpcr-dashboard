@@ -3,7 +3,7 @@ import re
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 from .contexts import with_context
-from .concentrations import has_concentration, infer_concentration, with_concentration
+from .concentrations import has_concentration, infer_concentration, unclear_concentration, with_concentration
 
 _NUMBER = r'(-?\d+(?:\.\d+)?)'
 _FLAGS = re.I | re.ASCII
@@ -86,6 +86,8 @@ def infer_sample_metadata(name: str) -> dict[str, Any]:
     dose = infer_concentration(condition)
     if dose is not None:
         result['concentration_nm'] = dose
+    elif unclear := unclear_concentration(condition):
+        checks.append(f'{unclear}; enter the concentration in nM')
     elif has_concentration(condition):
         checks.append('the molar concentration is ambiguous or invalid; enter the correct concentration in nM in Samples & design')
     if checks:

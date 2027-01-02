@@ -1,7 +1,7 @@
 const SEPARATOR=/[_\-\s]/
 const MIN_PREFIX=4
 /** "Drug 50 " before "nM" and "uM": the number belongs to the dose, not to the shared part. */
-const ENDS_IN_NUMBER=/\d+(?:\.\d+)?[_\-\s]$/,STARTS_WITH_UNIT=/^(?:pM|nM|[uµμ]M|mM|M)(?![a-z0-9])/i
+const ENDS_IN_NUMBER=/\d+(?:[.,]\d+)*[_\-\s]$/,STARTS_WITH_UNIT=/^(?:pM|nM|[uµμ]M|mM|M)(?![a-z0-9])/i
 
 /** Longest common prefix ending at a separator, so a shared label like "LAD081_HDFn_" can be shown once. */
 export function sharedPrefix(names:string[]):string {

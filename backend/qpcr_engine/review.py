@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections import defaultdict
 from typing import Any
+from .concentrations import misread_doses
 from .sample_metadata import infer_sample_metadata, suffix_replicates
 from .sample_roles import is_technical_control
 
@@ -70,11 +71,33 @@ def replicate_questions(records, legacy=None, overrides=None) -> dict[str, dict[
     return questions
 
 
-def name_checks(records, legacy=None, overrides=None) -> dict[str, str]:
-    """Suggestions read from unusual sample names that nobody has saved yet; the scientist should confirm them."""
+def _misread_doses(name: str, annotation: dict[str, Any]) -> dict[str, str]:
+    """A sample that got another name keeps its condition, so both can hold the dose."""
+    dose = annotation.get('concentration_nm')
+    return {} if annotation.get('role') == 'technical_control' else {**misread_doses(annotation.get('condition') or '', dose), **misread_doses(name, dose)}
+
+
+def unchecked_doses(records, legacy=None, overrides=None, checked=()) -> dict[str, str]:
+    """Saved doses that versions before 0.2.4 may have misread ("0,5 nM" as 5 nM), until step 1 is saved with the dose in view."""
+    found = {}
+    for key, annotation in instances(records, legacy, overrides).items():
+        name = json.loads(key)[1]
+        if key in (overrides or {}) or name in (legacy or {}):
+            questions = [question for dose, question in _misread_doses(name, annotation).items() if dose not in checked]
+            found.update({key: f'{questions[0]}. Check the concentration.'} if questions else {})
+    return found
+
+
+def checked_doses(before, saved: dict[str, dict[str, Any]]) -> list[str]:
+    """The doses, as written in the names, that the scientist saw in step 1 and kept: "2,50 nM" is 50 nM."""
+    return sorted({*before, *(dose for key, annotation in saved.items() for dose in _misread_doses(json.loads(key)[1], annotation))})
+
+
+def name_checks(records, legacy=None, overrides=None, checked=()) -> dict[str, str]:
+    """What the scientist should confirm: suggestions read from unusual sample names, and doses saved by a version that could misread them."""
     unanswered = _unanswered(records, legacy, overrides)
     endings = _replicate_endings(unanswered)
-    checks = {}
+    checks = unchecked_doses(records, legacy, overrides, checked)
     for key, (_, name) in unanswered.items():
         questions = [infer_sample_metadata(name).get('name_check')]
         if key in endings:

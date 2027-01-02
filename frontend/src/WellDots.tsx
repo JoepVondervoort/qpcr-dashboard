@@ -30,7 +30,8 @@ export function WellCount({gene}:{gene:SampleGene}) {
  return <small className={used<gene.wells.length?'no-ct':undefined}>{used} of {gene.wells.length}{excluded>0&&excluded<gene.wells.length?`, ${excluded} excluded`:''}</small>
 }
 
-export function DotLegend({selected=false,controls=false}:{selected?:boolean;controls?:boolean}) {
+/** `selected`: what an outlined well means here. */
+export function DotLegend({selected,controls=false}:{selected?:string;controls?:boolean}) {
  return <p className="dot-legend"><span><i data-signal="signal"/>gave a Ct</span><span><i data-signal="none"/>no Ct</span><span><i data-signal="excluded"/>excluded</span>
-  {controls&&<span><i data-signal="signal" data-control="true"/>control well, such as water</span>}{selected&&<span><i data-signal="signal" data-selected="true"/>the culture you selected</span>}</p>
+  {controls&&<span><i data-signal="signal" data-control="true"/>control well, such as water</span>}{selected&&<span><i data-signal="signal" data-selected="true"/>{selected}</span>}</p>
 }

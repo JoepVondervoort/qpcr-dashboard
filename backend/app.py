@@ -1180,7 +1180,10 @@ def update_quality_review(project_id: str, experiment_id: str, payload: QualityR
             if not payload.note.strip(): raise HTTPException(status_code=422,detail="Describe why well exclusions were changed or restored.")
             metadata.setdefault('audit_events',[]).append({'at':utc_now(),'action':'well_exclusions_updated','before':metadata.get('measurement_exclusions',{}),'after':payload.measurement_exclusions,'reason':payload.note})
             metadata['measurement_exclusions']=payload.measurement_exclusions
-            metadata['context_revision']=metadata.get('context_revision',0)+1
+            before=metadata.get('context_revision',0);metadata['context_revision']=before+1
+            # Excluding wells renames no sample and no condition, so a setup that was not calculated yet still applies.
+            metadata['analysis_setup_drafts']={run:{**draft,'context_revision':before+1} if draft.get('context_revision')==before else draft
+                                               for run,draft in metadata.get('analysis_setup_drafts',{}).items()}
     if payload.spread_threshold is not None: metadata['spread_threshold']=payload.spread_threshold
     reviews=metadata.setdefault('qc_decisions',{})
     for key,value in payload.decisions.items():

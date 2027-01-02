@@ -61,6 +61,8 @@ export function currentControls(chosen:ComparisonControls,conditions:ConditionRo
  return Object.fromEntries(conditions.map(row=>[row.condition,(chosen[row.condition]??[]).filter(name=>known.has(name))]).filter(([,samples])=>samples.length>0))
 }
 
+/** Every different control once, however many conditions share it. */
+export const controlSets=(controls:string[][])=>[...new Map(controls.map(names=>[JSON.stringify([...names].sort()),names])).values()]
 export const allControls=(controls:ComparisonControls)=>[...new Set(Object.values(controls).flat())]
 
 /** Conditions that use this one as their control. */

@@ -14,6 +14,7 @@ import type { AnalysisResult, AnalysisType, Experiment, LayoutChange, Project, R
 import {ExperimentTypeChoice,ExperimentTypeQuestion} from './ExperimentType'
 import {DesignPanel} from './DesignPanel'
 import {sampleAnnotation,analysisGroup,coherentAnalyses} from './plotData'
+import type {ExclusionChange} from './excludedWells'
 import {calculatesAgain,confirmationMessage} from './confirmation'
 import {EMPTY_DESIGN,editedDesign,testOf,withAnswer,type Answer} from './replicateQuestion'
 import {serverProblem,type ServerDescription} from './backendCheck'
@@ -525,7 +526,15 @@ function App() {
     return value
   }
   async function saveQuality(change:QualityChange) {
-    applyExperiment(await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/quality-review`,{method:'PATCH',body:JSON.stringify(change)}));void loadProjects()
+    const before=selectedExperiment?.context_revision
+    const value=await apiFetch<Experiment>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/quality-review`,{method:'PATCH',body:JSON.stringify(change)})
+    // Excluding wells renames nothing, so what was set up for other runs and is not saved yet still applies.
+    setupDrafts.current=Object.fromEntries(Object.entries(setupDrafts.current).map(([key,draft])=>[key,(JSON.parse(key) as string[])[0]===value.id&&draft.context_revision===before?{...draft,context_revision:value.context_revision}:draft]))
+    applyExperiment(value);void loadProjects()
+  }
+  async function saveExclusions({exclusions,note,message}:ExclusionChange) {
+    await saveQuality({measurement_exclusions:exclusions,note})
+    setStatus(`${message}${versions.length?' Recalculate to apply this to your results.':''}`)
   }
   async function previewQuality(run_id:string,target_assay:string,measurement_exclusions:Record<string,string>) {
     return apiFetch<ExclusionPreview>(`/api/projects/${selectedProjectId}/experiments/${activeExperimentId}/preview-well-exclusions`,{method:'POST',body:JSON.stringify({run_id,target_assay,measurement_exclusions})})
@@ -764,7 +773,7 @@ function App() {
           </div>}
           <div hidden={activeTab!=='samples'} className="samples-workspace setup-step">
             {typeQuestion&&<ExperimentTypeQuestion state={analysisType} busy={typeBusy} onAnswer={answerType}/>}
-            <SampleMappingPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} onSave={saveAnnotations} onDirty={setMappingDirty}
+            <SampleMappingPanel key={selectedExperiment.id} experiment={selectedExperiment} annotations={sampleInstances} onSave={saveAnnotations} onDirty={setMappingDirty} onExclude={saveExclusions}
               layoutIssue={layoutNeeded?layoutChecks.find(check=>check.blocking)?.message??'Check the plate assignments before continuing.':undefined}
               onLayout={()=>openSetupStep('layout')} onContinue={()=>openSetupStep(stability?'review':'setup')}
               setupFor={setupFor} nextStep={stability?'Step 2 is a short review of the stability analysis.':'In step 2 you choose what each condition is compared with.'}>
@@ -781,6 +790,7 @@ function App() {
             conditions={conditions} controls={activeControls} onControls={controls=>editSetup(()=>setComparisonControls(controls))}
             technicalSamples={technicalSamples} sampleGroups={sampleGroups} excludedSamples={excludedSamples}
             exclusionsToCheck={exclusionsToCheck} onExclusion={(sample,reason)=>editSetup(()=>{setExclusionsToCheck([]);setExcludedSamples(current=>{const {[sample]:_previous,...rest}=current;return reason.trim()?{...rest,[sample]:reason}:rest})})}
+            onExcludeWells={saveExclusions}
             hitThreshold={hitThreshold} onThreshold={value=>editSetup(()=>setHitThreshold(value))}
             openReading={readingSummary(replicateSplits.filter(split=>split.run_id===selectedRunId&&!split.confirmed))} onAnswer={answerReplicates} onConfirmReplicates={answer=>void confirmReplicates([selectedRunId],answer,false)}
             issues={setupIssues} continueIssues={comparisonIssues} analysisError={analysisError} busy={busy} confirming={numberingBusy} onCalculate={()=>void runAnalysis()} draftDirty={draftDirty}

@@ -4,11 +4,12 @@ import {sampleFactors} from './plotData'
 import {withoutPrefix} from './sampleNames'
 import {NameChecks,type ReplicateGroup} from './NameChecks'
 import {CheckSamples} from './CheckSamples'
+import type {ExclusionChange} from './excludedWells'
 import type {RunSetup} from './runSetup'
 import {sampleGroups,setupPrefix,setupSamples,treatmentLabel,type SetupSample} from './setupSamples'
 
-type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;setupFor:(run:string)=>RunSetup;nextStep:string;children?:ReactNode}
-export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onContinue,onLayout,layoutIssue,setupFor,nextStep,children}:Props) {
+type Props={experiment:Experiment;annotations:Record<string,SampleMetadata>;onSave:(m:Record<string,SampleMetadata>)=>Promise<void>;onDirty?:(dirty:boolean)=>void;onExclude:(change:ExclusionChange)=>Promise<void>;onContinue:()=>void;onLayout:()=>void;layoutIssue?:string;setupFor:(run:string)=>RunSetup;nextStep:string;children?:ReactNode}
+export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onExclude,onContinue,onLayout,layoutIssue,setupFor,nextStep,children}:Props) {
  const [draft,setDraft]=useState<Record<string,Partial<SampleMetadata>>>({}),[labels,setLabels]=useState<Record<string,string>>({})
  const [status,setStatus]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [query,setQuery]=useState(''),[runFilter,setRunFilter]=useState('all'),[selected,setSelected]=useState<string[]>([])
@@ -58,7 +59,7 @@ export function SampleMappingPanel({experiment,annotations,onSave,onDirty,onCont
   {layoutIssue&&<div className="setup-notice needs-input"><p>{layoutIssue}</p><button className="quiet-button" disabled={dirty} title={dirty?'Discard sample edits before changing plate assignments.':undefined} onClick={onLayout}>Fix plate assignments</button></div>}
   <NameChecks checks={otherChecks} busy={busy} onConfirm={()=>{}} replicates={replicateGroups} selected={replicateChoices} deferred onReplicates={values=>{setReplicateChoices(values);setReplicateTouched(true);onDirty?.(true)}}/>
   {(experiment.parsed_summary?.runs?.length??0)>1&&<label className="setup-run-select">Run<select aria-label="Sample mapping run" value={runFilter} onChange={event=>setRunFilter(event.target.value)}><option value="all">All runs</option>{experiment.parsed_summary?.runs?.map(run=><option key={run.id} value={run.id}>{run.name}</option>)}</select></label>}
-  {(groups.length>0||!layoutIssue)&&<CheckSamples experiment={experiment} annotations={annotations} run={runFilter} groups={groups} prefix={prefix} setupFor={setupFor} onLayout={dirty?undefined:onLayout} metadata={metadata} checks={checks}
+  {(groups.length>0||!layoutIssue)&&<CheckSamples experiment={experiment} annotations={annotations} run={runFilter} groups={groups} prefix={prefix} setupFor={setupFor} onLayout={dirty?undefined:onLayout} onExclude={onExclude} metadata={metadata} checks={checks}
    treatmentOf={({key,group})=>labels[key]??treatmentLabel(metadata(group.samples[0]),prefix)}
    onTreatment={({key,group},value)=>{setLabels(current=>({...current,[key]:value}));edit(group.samples.map(row=>row.key),{condition:prefix+value,series:prefix+value})}}
    onConcentration={({group},value)=>edit(group.samples.map(row=>row.key),{concentration_nm:value})}/>}

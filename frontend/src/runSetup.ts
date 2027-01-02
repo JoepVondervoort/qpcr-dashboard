@@ -1,7 +1,7 @@
 /** What is chosen for one run: its reference genes, the controls of each culture, and whether that was a choice at all. */
 import type {AnalysisResult,Experiment,SampleMetadata} from './types'
 import {carriedExclusions,controlsNow,currentGroups,followControls,sampleWells} from './carryOver'
-import {conditionRows,fillControls,type ComparisonControls,type ConditionRow} from './comparisonControls'
+import {conditionRows,controlSets,fillControls,type ComparisonControls,type ConditionRow} from './comparisonControls'
 import {analysisGroup} from './plotData'
 import {suggestReferences} from './referenceGenes'
 import {UNASSIGNED} from './sampleNumbering'
@@ -18,7 +18,7 @@ export const controlsBySample=(conditions:ConditionRow[],controls:ComparisonCont
 export const controlsByCondition=(conditions:ConditionRow[],controlOf:Record<string,string[]>):ComparisonControls=>
  Object.fromEntries(conditions.flatMap(row=>{const known=row.samples.find(name=>controlOf[name]?.length);return known?[[row.condition,controlOf[known]]]:[]}))
 
-export const noticeContext=({references,controlOf,stability}:RunSetup):NoticeContext=>({references,controls:[...new Set(Object.values(controlOf).flat())],stability})
+export const noticeContext=({references,controlOf,stability}:RunSetup):NoticeContext=>({references,controls:controlSets(Object.values(controlOf)),stability})
 
 type Saved=AnalysisResult|undefined
 type Draft=AnalysisSetupDraft|null

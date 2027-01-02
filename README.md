@@ -69,12 +69,12 @@ Run each command in **PowerShell**.
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
-2. Download `qpcr_workbench-0.2.1-py3-none-any.whl` from the
+2. Download `qpcr_workbench-0.2.2-py3-none-any.whl` from the
    [latest release](https://github.com/JoepVondervoort/qpcr-dashboard/releases/latest)
    to your Downloads folder.
 3. Install the workbench, then close and reopen PowerShell:
    ```powershell
-   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.2.1-py3-none-any.whl"
+   uv tool install --python 3.11 "$env:USERPROFILE\Downloads\qpcr_workbench-0.2.2-py3-none-any.whl"
    ```
 4. Start it:
    ```powershell
@@ -108,8 +108,8 @@ copy the folder. The workbench only accepts connections from your own computer.
    pasted over the numbers.
 3. **Describe the samples.** Open **Set up analysis** and check the suggested
    treatments, concentrations and cultures under **Check samples**. Each culture is shown
-   with its qPCR wells, in a table and on the plate. Expand individual samples for optional
-   fields, then choose **Save and go to step 2**.
+   with its qPCR wells, in a table and on the plate, where you can also exclude wells. Expand
+   individual samples for optional fields, then choose **Save and go to step 2**.
 4. **Choose comparisons.** Confirm the reference genes and comparison controls.
    The table shows what each condition is compared with: 50 nM treatments use 50 nM
    controls unless you choose otherwise. Choose **Save and go to step 3**, review the summary, then **Calculate expression**. A reference-gene
@@ -230,6 +230,7 @@ python -m playwright install chromium
 python scripts/check_import_browser.py
 python scripts/check_concentrations_browser.py
 python scripts/check_replicates_browser.py
+python scripts/check_excluded_wells_browser.py
 ```
 
 Options: `--packaged` runs the same checks through the `qpcr-workbench` launcher
@@ -272,8 +273,8 @@ remove it from the Git history.
    README and in [INSTALL.md](INSTALL.md) to match. A test checks that they agree.
 2. Commit, tag and push:
    ```bash
-   git tag v0.2.1
-   git push origin main v0.2.1
+   git tag v0.2.2
+   git push origin main v0.2.2
    ```
 3. The [checks workflow](.github/workflows/checks.yml) runs the tests, builds the
    wheel, installs and starts it on Windows and Linux, and publishes it as a GitHub
@@ -281,7 +282,7 @@ remove it from the Git history.
 
 Without GitHub Actions, build the wheel locally with `uv build --wheel` (requires
 Node.js; output in `dist/`) and publish it with
-`gh release create v0.2.1 dist/qpcr_workbench-0.2.1-py3-none-any.whl`.
+`gh release create v0.2.2 dist/qpcr_workbench-0.2.2-py3-none-any.whl`.
 
 Before a public release, rename the Python package from the generic `backend` to a
 distinctive import name, choose a license, and check the Git history for research

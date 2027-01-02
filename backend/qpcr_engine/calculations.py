@@ -34,6 +34,16 @@ def _well_counts(records: list[dict[str, Any]], excluded_wells: dict[str, str]) 
     return counts
 
 
+def _excluded_genes(records: list[dict[str, Any]], excluded_wells: dict[str, str], assays: list[str]) -> dict[str, list[str]]:
+    """Per sample the genes without any well left because the scientist excluded wells; an omission by the instrument alone is no such choice."""
+    wells: dict[tuple[str, str], list[tuple[bool, bool]]] = defaultdict(list)
+    for record in records:
+        excluded = measurement_id(record) in excluded_wells
+        wells[(str(record["sample"]), str(record["assay"]))].append((excluded, excluded or bool(record.get("omit", False))))
+    gone = {key for key, found in wells.items() if any(excluded for excluded, _ in found) and all(out for _, out in found)}
+    return {sample: [assay for assay in assays if (sample, assay) in gone] for sample in {sample for sample, _ in gone}}
+
+
 def _detection_notes(samples: list[str], target: str, references: list[str], counts: dict[tuple[str, str], dict[str, int]]) -> list[dict[str, Any]]:
     """Samples whose mean rests on only some of their technical wells."""
     notes = []
@@ -173,7 +183,8 @@ def summarize_results(
     steps_by_sample = {sample: sample_steps(sample) for sample in dict.fromkeys([*all_samples, *baselines])}
     plan = plan_comparisons(all_samples, baselines, sample_groups or {}, comparison_controls, sample_metadata)
     concentrations = plan.concentrations
-    resolved = resolve_all(plan, target_assay, steps_by_sample, all_samples, sample_metadata)
+    resolved = resolve_all(plan, target_assay, steps_by_sample, all_samples, sample_metadata,
+                           _excluded_genes(run_records, excluded_wells, [*reference_assays, target_assay]))
     baseline_values = {key: mean(steps_by_sample[s]["delta_ct"] for s in baseline.samples) for key, baseline in resolved.baselines.items()}
     effective = list(dict.fromkeys(s for baseline in resolved.baselines.values() for s in baseline.samples))
     before = set().union(*(baseline.before for baseline in resolved.baselines.values()))
@@ -224,7 +235,7 @@ def summarize_results(
                                   chosen_controls=[s for controls in plan.controls.values() for s in controls], own_controls=plan.mode == "condition",
                                   sample_metadata=sample_metadata)
     return {
-        "method_version": "3.5",
+        "method_version": "3.6",
         "baseline_matching": plan.mode,
         # Under the labels of this result, which name a dose the scientist recorded separately.
         "comparison_controls": {biological_groups[s]: comparison_controls[g] for s, g in (sample_groups or {}).items()

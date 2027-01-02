@@ -1,0 +1,26 @@
+/* Excluding wells: picking them on the plate, the list of what is excluded, and the decision about a control. */
+.plate-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.check-samples-plate .plate-heading h4 { margin:0; }
+.plate-heading button { flex:none; }
+.culture-map[data-picking=true] { user-select:none; }
+.culture-map[data-picking=true] .map-well:has([data-pick]) { background:var(--accent-soft); }
+.culture-map[data-picking=true] [data-pick] { cursor:crosshair; touch-action:manipulation; }
+.exclude-panel { margin-bottom:12px; padding:12px 14px; border:1px solid var(--accent); border-radius:var(--radius); background:var(--surface); font-size:var(--text-sm); line-height:1.6; }
+.exclude-panel p { margin:0 0 10px; }
+.exclude-panel label { display:flex; align-items:center; gap:10px; margin-bottom:10px; font-weight:500; }
+.exclude-panel input { flex:1; min-width:0; margin:0; font-weight:400; }
+.exclude-panel .question-actions { align-items:center; }
+.gene-notices .notice-action { min-height:26px; padding:0 9px; font-size:var(--text-xs); }
+.excluded-wells { margin:0 0 18px; padding:10px 16px; border:1px solid var(--rule); border-radius:var(--radius); background:var(--surface); font-size:var(--text-sm); line-height:1.6; }
+.excluded-wells summary { cursor:pointer; font-weight:500; }
+.excluded-wells ul { display:grid; gap:4px; margin:8px 0; padding:0; list-style:none; }
+.excluded-wells li { display:flex; flex-wrap:wrap; gap:4px 12px; }
+.excluded-wells li strong { font-weight:600; }
+.setup-summary .control-gaps,.control-gaps { display:grid; gap:12px; margin:0; padding:0; list-style:none; font-size:var(--text-sm); line-height:1.6; }
+.control-gaps p { margin:0 0 6px; }
+.control-gaps .question-actions { align-items:center; }
+.control-gaps .question-actions button { margin:0; }
+.control-gaps .setup-hint { flex:1 1 280px; margin:0; color:var(--ink-soft); }
+.comparison-table .sample-warning { display:block; }
+.comparison-table .sample-warning+.sample-warning { padding-top:0; }
+.open-gaps { margin-bottom:14px; padding:12px 16px; border:1px solid color-mix(in srgb,var(--warn) 30%,var(--surface)); border-radius:var(--radius); background:var(--warn-soft); }

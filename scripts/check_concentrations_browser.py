@@ -246,7 +246,7 @@ def main():
                 # Recognizing a reference gene's name must not hide missing values in controls.
                 expect(page.get_by_label('Use RPL32 as reference', exact=True)).to_be_checked()
                 expect(page.get_by_role('button', name='Save and go to step 3', exact=True)).to_be_disabled()
-                expect(page.locator('.setup-summary')).to_contain_text('Every selected reference gene is required in each comparison control')
+                expect(page.locator('.setup-summary')).to_contain_text('The reference gene RPL32 has no Ct in')
                 for row in page.locator('.comparison-table tr[data-control]').all():
                     expect(row).to_contain_text('Control: RPL32: no usable Ct in 1 sample')
                     assert 'Ready' not in row.inner_text()

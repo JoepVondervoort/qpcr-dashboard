@@ -307,6 +307,21 @@ separate cultures. The part that all sample names share is shown once and left o
   and a gene that worked in only some cultures names the ones where it did.
 - With more than five genes, the reference genes come first, then genes with a missing Ct.
   **Show all … genes** shows the rest.
+- **Excluding wells.** An excluded well is not used in the calculation; its measurement is kept.
+  There are three ways:
+  - **Exclude wells** above the plate: click wells, or drag across several, give a reason, and
+    choose **Exclude**. Use this for wells of several cultures.
+  - Click a culture, then **Exclude…** beside one of its genes.
+  - **Exclude these … wells** in the message about a gene: every well without a Ct in the
+    cultures it names.
+
+  The excluded wells are listed above the table with their reasons. **Include again** undoes it.
+  Exclusions are saved at once, unlike the other edits in this step. Results that were already
+  calculated change only when you recalculate.
+- **Mastermix or water wells between the samples.** Wells named MM, H2O or similar are
+  recognized as controls and never count; they need no exclusion. When such a well carries a
+  sample name, excluding it is enough to calculate. To keep it as a control, name it MM under
+  **Plate layout**.
 - A run without a single named sample is listed too, with a link to **Plate layout**.
 
 A missing Ct is never filled in. The number of cultures is read from the sample names; it does
@@ -353,12 +368,25 @@ references specified in your protocol.
 
 Each reference choice shows how many included samples have no usable Ct for that
 gene. Name-based suggestions do not validate reference-gene stability. Every
-selected reference must have a detected, non-excluded value in **every selected
-comparison control**. Missing reference values in a control block continuation
-and calculation; the preview identifies the affected control names and genes.
-It lists missing measurements in treatments separately: those treatments remain
-incomplete without preventing other complete treatments from being calculated.
-The app never silently drops a reference gene or a failed comparison control. A reference gene
+selected reference must have a Ct in **every control culture that is used**. When one has
+none, step 2 stops and asks you to decide:
+
+- **Exclude these … wells**: the control then uses its other cultures, and the message says how
+  many. This is offered only when at least one control culture is left.
+- Untick the reference gene, for example when it failed on the whole plate.
+- Choose another control.
+
+A target gene without a Ct in one control culture is asked about in the same way, but stops
+nothing: only that gene gets no fold change until you decide. In a time course, a gene without a Ct in
+half of the control cultures or more is compared with a later time point instead, when one has it in
+every culture; the message says so. No Ct can also mean that the gene is hardly expressed, so exclude
+those wells only when the measurement failed. Results, figures and the
+Excel file say which control cultures were used.
+
+Missing measurements in treatments are listed in the table. Those cultures get no fold change, and
+the others are calculated. When no culture of a condition has a Ct for every selected reference
+gene, the table says that the whole condition gets no fold change: using fewer reference genes may
+then help. The app never silently drops a reference gene or a failed control culture. A reference gene
 that failed is still suggested by its name: **Check samples** warns about it, and you untick it here.
 
 **What each condition is compared with.** The table has one row per condition. Its

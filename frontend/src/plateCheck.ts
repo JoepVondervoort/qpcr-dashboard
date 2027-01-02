@@ -8,9 +8,9 @@ import {UNASSIGNED} from './sampleNumbering'
 
 export type WellRole='sample'|'control'|'unnamed'
 export const NO_NAME='no name'
-export type WellRow={id:string;run:string;runName:string;plate:string|null;well:string;assay:string;ct:number|null;detected:boolean;excluded:string
+export type WellRow={id:string;run:string;runName:string;plate:string|null;well:string;assay:string;ct:number|null;detected:boolean;excluded:string;/** Left out by the instrument only, not by the scientist. */omitted:boolean
  sample:string;instrument:string|null;group:string;condition:string;time:string;replicate:string;cellLine:string;confluency:string;role:WellRole}
-export type SampleWell={well:string;plate:string|null;ct:number|null;used:boolean;excluded:boolean}
+export type SampleWell={well:string;plate:string|null;ct:number|null;used:boolean;excluded:boolean;omitted:boolean}
 /** A sample's wells for one gene on one plate: wells on different plates are never pooled. */
 export type SampleGene={assay:string;plate:string|null;wells:SampleWell[];mean:number|null}
 export type SampleCard={key:string;run:string;runName:string;sample:string;instrument:string|null;group:string;condition:string;time:string
@@ -30,9 +30,10 @@ function roleOf(record:RawRecord,metadata:SampleMetadata):WellRole {
 export function wellRows(records:RawRecord[],annotations:Record<string,SampleMetadata>,exclusions:Record<string,string>):WellRow[] {
  return records.map(record=>{
   const metadata=sampleAnnotation(annotations,record.run_id,record.sample),role=roleOf(record,metadata),factors=sampleFactors(metadata)
+  const reason=exclusions[record.measurement_id??'']??'',omitted=Boolean(record.omit)&&!reason
   return {id:record.measurement_id??`${record.run_id}:${record.plate??''}:${record.well}:${record.assay}`,run:record.run_id,runName:record.run_name,plate:record.plate??null,
    well:record.well,assay:record.assay,ct:record.ct,detected:record.status==='detected'&&record.ct!=null,
-   excluded:record.omit?'Omitted by the instrument':exclusions[record.measurement_id??'']??'',
+   excluded:omitted?'Omitted by the instrument':reason,omitted,
    // A well the workbench or the scientist named had no name in the export at all: say so in words.
    sample:record.sample,instrument:record.instrument_sample===UNASSIGNED?NO_NAME:record.instrument_sample??null,group:role==='sample'?analysisGroup(metadata):role==='control'?'Control':'',
    condition:role==='sample'?metadata.condition:'',time:role==='sample'&&metadata.timepoint!=null?`${metadata.time_unit==='hour'?'Hour':'Day'} ${metadata.timepoint}`:'',
@@ -47,7 +48,7 @@ export function sampleCards(rows:WellRow[]):SampleCard[] {
   const first=wells[0]
   const pairs=[...new Map(wells.map(w=>[JSON.stringify([w.assay,w.plate]),{assay:w.assay,plate:w.plate}])).values()].sort((a,b)=>natural(a.assay,b.assay)||natural(a.plate??'',b.plate??''))
   const genes=pairs.map(({assay,plate})=>{const found=wells.filter(w=>w.assay===assay&&w.plate===plate)
-   return {assay,plate,wells:found.map(w=>({well:w.well,plate:w.plate,ct:w.ct,used:usable(w),excluded:Boolean(w.excluded)})),mean:mean(found.filter(usable).map(w=>w.ct!))}})
+   return {assay,plate,wells:found.map(w=>({well:w.well,plate:w.plate,ct:w.ct,used:usable(w),excluded:Boolean(w.excluded),omitted:w.omitted})),mean:mean(found.filter(usable).map(w=>w.ct!))}})
   return {key,run:first.run,runName:first.runName,sample:first.sample,instrument:first.instrument,group:first.group,condition:first.condition,time:first.time,
    replicate:first.replicate,cellLine:first.cellLine,confluency:first.confluency,genes}
  }).sort((a,b)=>natural(a.group,b.group)||natural(a.replicate,b.replicate)||natural(a.sample,b.sample))

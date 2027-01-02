@@ -2,10 +2,13 @@ import {useState,type ReactNode} from 'react'
 import type {Experiment,ExperimentDesign,Run} from './types'
 import {sharedPrefix,withoutPrefix} from './sampleNames'
 import {ComparisonTable} from './ComparisonTable'
-import {allControls,fillControls,sameControls,usedBy,type ComparisonControls,type ConditionRow} from './comparisonControls'
+import {ControlGaps} from './ControlGaps'
+import {controlGaps,stopsCalculation,type ControlGap} from './controlGaps'
+import {NO_CT,excludeWells,type ExclusionChange} from './excludedWells'
+import {fillControls,sameControls,usedBy,type ComparisonControls,type ConditionRow} from './comparisonControls'
 import {ReplicateQuestion} from './ReplicateQuestion'
 import {answerOf,comparedInSetup,isAnswered,testOf,type Answer} from './replicateQuestion'
-import {controlChoices,missingMeasurements,missingSampleMeasurements} from './setupSamples'
+import {controlChoices,missingMeasurements} from './setupSamples'
 
 type Config={targetAssay:string;referenceAssays:string[];baselineSample:string}
 export type NormalizationProps={
@@ -14,6 +17,7 @@ export type NormalizationProps={
  config:Config;onTarget:(assay:string)=>void;onReference:(assay:string,checked:boolean)=>void
  conditions:ConditionRow[];controls:ComparisonControls;onControls:(controls:ComparisonControls)=>void
  technicalSamples:string[];sampleGroups:Record<string,string>;excludedSamples:Record<string,string>;onExclusion:(sample:string,reason:string)=>void;exclusionsToCheck:string[]
+ onExcludeWells:(change:ExclusionChange)=>Promise<void>
  hitThreshold:number;onThreshold:(value:number)=>void
  /** The design with unsaved edits, how the plate was read while that is not confirmed, and the answer about the replicates. */
  design?:ExperimentDesign;openReading:string;onAnswer:(answer:Answer)=>void;onConfirmReplicates:(answer:Answer)=>void
@@ -32,21 +36,22 @@ export function NormalizationStep(p:NormalizationProps) {
  const prefix=sharedPrefix(biological),short=(sample:string)=>withoutPrefix(sample,prefix)
  const targets=p.assayOptions.filter(assay=>!p.config.referenceAssays.includes(assay))
  const analysed=p.analyseAll?targets:p.config.targetAssay?[p.config.targetAssay]:[]
- const eligible=p.conditions.flatMap(row=>row.rows),controlSamples=allControls(p.controls)
+ const eligible=p.conditions.flatMap(row=>row.rows),exclusions=p.experiment.measurement_exclusions??{}
  const choices=controlChoices(eligible,prefix).map(choice=>({...choice,controls:fillControls(eligible,p.sampleGroups,choice.samples,true)}))
  const selectedChoice=choices.find(choice=>sameControls(choice.controls,p.controls))
  const measured=[...new Set([...analysed,...p.config.referenceAssays])]
  const referenceCoverage=missingMeasurements(eligible,p.assayOptions,p.experiment.measurement_exclusions)
- const missingControlReferences=missingSampleMeasurements(eligible.filter(row=>controlSamples.includes(row.name)),p.config.referenceAssays,p.experiment.measurement_exclusions)
- const referenceIssues=missingControlReferences.length?[`Selected comparison controls are missing reference measurements: ${missingControlReferences.map(row=>`${short(row.sample)} (${row.assays.join(', ')})`).join('; ')}. Every selected reference gene is required in each comparison control. Review the reference genes or control selection before calculating.`]:[]
+ const gaps=controlGaps(p.conditions,p.controls,p.config.referenceAssays,analysed,exclusions),blocking=gaps.filter(stopsCalculation),open=gaps.filter(gap=>!stopsCalculation(gap))
+ const gapList=(shown:ControlGap[])=><ControlGaps gaps={shown} short={short} busy={saving||p.busy} onExclude={gap=>void exclude(gap)}/>
  const compared=p.conditions.filter(row=>!usedBy(p.controls,row).length&&!p.controls[row.condition]?.some(name=>row.samples.includes(name))).length
  const controlSummary=`${compared} condition${compared===1?'':'s'} compared with ${p.conditions.length-compared} control${p.conditions.length-compared===1?'':'s'}`
  const run=p.runs.find(value=>value.id===p.selectedRunId)
  const answer=answerOf(design),answered=isAnswered(p.experiment.experiment_design)&&answerOf(p.experiment.experiment_design)===answer&&!p.openReading
  const annotated=new Map(eligible.map(row=>[row.name,row.metadata]))
  const comparisons=comparedInSetup(p.conditions,p.controls,p.selectedRunId,(_run,sample)=>annotated.get(sample)??{replicate:'',biological_unit_id:''})
+ async function exclude(gap:ControlGap){setSaving(true);setError('');try{await p.onExcludeWells(excludeWells(exclusions,gap.wells,NO_CT))}catch(reason){setError(`Nothing was changed: the wells could not be saved.${reason instanceof Error?` ${reason.message}`:''}`)}finally{setSaving(false)}}
  async function next(){setSaving(true);setError('');try{await p.onContinue()}catch(reason){setError(reason instanceof Error?reason.message:'Could not save your setup. Your choices are still here.')}finally{setSaving(false)}}
- const issues=[...(review?p.issues:p.continueIssues),...referenceIssues]
+ const issues=[...(review?p.issues:p.continueIssues)]
  return <section className={`setup-step normalization-step ${review?'setup-review':'setup-comparisons'}`}>
   <div className="setup-section-heading"><div><h3>{review?'Review your analysis':'Choose what to compare'}</h3><p>{review?'Check the comparison groups and reference genes, then calculate a new saved result.':'Choose the reference genes and what each condition is compared with. The control defines 1×.'}</p></div></div>
   {!review&&p.runs.length>1?<label className="setup-run-select">Instrument run<select aria-label="Analysis run" value={p.selectedRunId} onChange={event=>p.onSelectRun(event.target.value)}>{p.runs.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>:<p className="setup-run-context"><span>Run</span> {run?.name??'Choose a run'}{p.runs.length>1?' · runs are analysed separately':''}</p>}
@@ -63,6 +68,7 @@ export function NormalizationStep(p:NormalizationProps) {
   </>}
 
   <div className="comparison-preview"><div className="setup-subheading"><h4>{review?'Comparisons':'What each condition is compared with'}</h4></div>
+   {open.length>0&&<div className="open-gaps">{gapList(open)}</div>}
    <ComparisonTable key={p.selectedRunId} conditions={p.conditions} controls={p.controls} onChange={review?undefined:controls=>{setError('');p.onControls(controls)}} assays={measured} references={p.config.referenceAssays} exclusions={p.experiment.measurement_exclusions} short={short}/>
   </div>
 
@@ -83,7 +89,7 @@ export function NormalizationStep(p:NormalizationProps) {
     {p.draftDirty&&<button className="text-button" onClick={()=>{setError('');void p.onRestore().catch(reason=>setError(reason instanceof Error?reason.message:'Could not restore the saved setup.'))}}>Restore saved setup</button>}
    </details>
   </>}
-  {(issues.length>0||error||p.analysisError)&&<div className="setup-summary needs-input" role="alert">{(error||p.analysisError)&&<p>{error||p.analysisError}</p>}{issues.length>0&&<><h4>{review?'Before you calculate':'Before you continue'}</h4><ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul></>}</div>}
-  <footer className="setup-footer"><button className="text-button" disabled={saving||p.busy} onClick={p.onBack}>Back</button><div><span>{review?controlSummary:'Step 3 shows a summary. Nothing is calculated before you say so.'}</span>{review?<button className="run-button" disabled={p.busy||p.confirming||issues.length>0} onClick={p.onCalculate}>{p.busy?'Calculating…':'Calculate expression'}</button>:<button disabled={saving||p.confirming||issues.length>0} onClick={()=>void next()}>{saving?'Saving…':'Save and go to step 3'}</button>}</div></footer>
+  {(issues.length>0||blocking.length>0||error||p.analysisError)&&<div className="setup-summary needs-input" role="alert">{(error||p.analysisError)&&<p>{error||p.analysisError}</p>}{issues.length+blocking.length>0&&<><h4>{review?'Before you calculate':'Before you continue'}</h4>{issues.length>0&&<ul>{issues.map(issue=><li key={issue}>{issue}</li>)}</ul>}{blocking.length>0&&gapList(blocking)}</>}</div>}
+  <footer className="setup-footer"><button className="text-button" disabled={saving||p.busy} onClick={p.onBack}>Back</button><div><span>{review?controlSummary:'Step 3 shows a summary. Nothing is calculated before you say so.'}</span>{review?<button className="run-button" disabled={p.busy||p.confirming||issues.length+blocking.length>0} onClick={p.onCalculate}>{p.busy?'Calculating…':'Calculate expression'}</button>:<button disabled={saving||p.confirming||issues.length+blocking.length>0} onClick={()=>void next()}>{saving?'Saving…':'Save and go to step 3'}</button>}</div></footer>
  </section>
 }

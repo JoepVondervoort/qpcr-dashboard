@@ -23,7 +23,8 @@ test('a well gave a Ct, gave none, or was left out: excluded wells are never sho
  assert.deepEqual(excluded.cards[0].genes[0].wells.map(signal.signalOf),['excluded','excluded','signal'])
 })
 
-const ticked=(references,controls=[],stability=false)=>({references,controls,stability})
+/** One control for everything, unless a test names several. */
+const ticked=(references,controls=[],stability=false)=>({references,controls:controls.length?[controls]:[],stability})
 
 test('a gene that hardly worked is one message, with what it means for the reference genes',()=>{
  const {cards}=cardsOf({'a.1':{GAPDH:good,RPL32:[35,null,null,null]},'a.2':{GAPDH:good,RPL32:none},'b.1':{GAPDH:good,RPL32:none}})
@@ -138,4 +139,55 @@ test('several weak target genes are one message, not the same message many times
  assert.equal(weak.title,'2 genes gave a Ct in fewer than half of their wells:')
  assert.deepEqual(weak.genes,[{assay:'A',count:'0 of 8'},{assay:'B',count:'1 of 8'}])
  assert.match(weak.detail,/^GAPDH gave a Ct in all 8 wells, so no culture is missing\. These genes are hardly expressed/)
+})
+
+const leaveOut=(records,sample,assay)=>Object.fromEntries(records.filter(row=>row.sample===sample&&row.assay===assay).map(row=>[row.measurement_id,'No Ct']))
+test('a culture whose wells were excluded is no longer reported as missing',()=>{
+ const cultures={'a.1':{GAPDH:good,RPL32:good},'a.2':{GAPDH:good,RPL32:good},'b.1':{GAPDH:good,RPL32:none}}
+ const {cards}=cardsOf(cultures,leaveOut(cardsOf(cultures).records,'b.1','RPL32'))
+ assert.deepEqual(signal.geneNotices(cards,nameOf,ticked(['GAPDH','RPL32'],['b.1'])),[])
+})
+test('the wells of cultures that miss a gene can be excluded from the message, a gene that is on in some cultures cannot',()=>{
+ const {cards}=cardsOf({'a.1':{GAPDH:good,TG:good},'a.2':{GAPDH:good,TG:good},'b.1':{GAPDH:good,TG:none}})
+ const [notice]=signal.geneNotices(cards,nameOf,ticked(['GAPDH']))
+ assert.deepEqual(notice.empty,{assay:'TG',cultures:[cards.find(card=>card.sample==='b.1').key]})
+ const off={GAPDH:good,TG:none},some=cardsOf({'plus.1':{GAPDH:good,TG:good},'m.1':off,'m.2':off,'m.3':off}).cards
+ assert.equal(signal.geneNotices(some,nameOf,ticked(['GAPDH']))[0].empty,undefined)
+ assert.equal(signal.geneNotices(cards,nameOf,ticked([],[],true))[0].empty,undefined)
+})
+test('a reference gene that works in the other controls is not unticked for one failed culture',()=>{
+ const {cards}=cardsOf({'c.1':{GAPDH:none},'c.2':{GAPDH:good},'c.3':{GAPDH:good},'a.1':{GAPDH:good}})
+ const [{detail}]=signal.geneNotices(cards,nameOf,ticked(['GAPDH'],['c.1','c.2','c.3']))
+ assert.match(detail,/1 of the 3 control cultures has none\. If you exclude these wells, the control uses the other 2\./)
+ const all=cardsOf({'c.1':{GAPDH:none},'a.1':{GAPDH:good},'a.2':{GAPDH:good}}).cards
+ assert.match(signal.geneNotices(all,nameOf,ticked(['GAPDH'],['c.1']))[0].detail,/Untick it in step 2/)
+})
+test('a control culture that was excluded is not said to have a Ct',()=>{
+ const cultures={'c.1':{GAPDH:none},'c.2':{GAPDH:good},'a.1':{GAPDH:good},'a.2':{GAPDH:none}}
+ const {cards}=cardsOf(cultures,leaveOut(cardsOf(cultures).records,'c.1','GAPDH'))
+ assert.match(signal.geneNotices(cards,nameOf,ticked(['GAPDH'],['c.1','c.2']))[0].detail,/Every control that is still used has a Ct for it, so you can continue/)
+})
+
+test('conditions with their own control are judged per control, as in step 2',()=>{
+ const {cards}=cardsOf({'e.1':{GAPDH:none,T:good},'e.2':{GAPDH:none,T:good},'f.1':{GAPDH:good,T:good},'f.2':{GAPDH:good,T:good},'x.1':{GAPDH:good,T:good}})
+ const advice=controls=>signal.geneNotices(cards,nameOf,{references:['GAPDH'],controls,stability:false})[0].detail
+ // Excluding would leave control e without any culture, so that is not advised.
+ assert.match(advice([['e.1','e.2'],['f.1','f.2']]),/Untick it in step 2.*1 of the 2 controls has none in any culture/);assert.doesNotMatch(advice([['e.1','e.2'],['f.1','f.2']]),/If you exclude/)
+ // When each control keeps a culture, excluding works.
+ assert.match(advice([['e.1','f.1'],['e.2','f.2']]),/2 of the 4 control cultures have none\. If you exclude these wells, each control uses its other cultures\./)
+})
+test('a control without any culture left is not called complete',()=>{
+ const {records}=cardsOf({'e.1':{GAPDH:good,T:good},'f.1':{GAPDH:good,T:good},'x.1':{GAPDH:none,T:good}})
+ const excluded=Object.fromEntries(records.filter(r=>r.sample==='e.1'&&r.assay==='GAPDH').map(r=>[r.measurement_id,'bubble']))
+ const after=cardsOf({'e.1':{GAPDH:good,T:good},'f.1':{GAPDH:good,T:good},'x.1':{GAPDH:none,T:good}},excluded).cards
+ const [notice]=signal.geneNotices(after,nameOf,{references:['GAPDH'],controls:[['e.1'],['f.1']],stability:false})
+ assert.match(notice.detail,/excluded in every culture of 1 of the 2 controls\./);assert.doesNotMatch(notice.detail,/you can continue/)
+})
+test('wells that only the instrument left out are a missing Ct, not a choice of the scientist',()=>{
+ const {records}=cardsOf({'c.1':{GAPDH:good,T:good},'c.2':{GAPDH:good,T:good},'x.1':{GAPDH:good,T:good}}),annotations=Object.fromEntries(['c.1','c.2','x.1'].map(name=>[plots.sampleKey('r',name),{...plots.suggestedMetadata(name),role:'biological'}]))
+ const omitted=records.map(r=>({...r,omit:r.sample==='c.1'&&r.assay==='GAPDH'})),cards=exclusions=>sampleCards(wellRows(omitted,annotations,exclusions))
+ const [notice]=signal.geneNotices(cards({}),nameOf,ticked(['GAPDH'],['c.1','c.2']))
+ assert.deepEqual(notice.cultures.map(culture=>culture.name),['c.1']);assert.match(notice.detail,/1 of the 2 control cultures has none/)
+ const decided=Object.fromEntries(omitted.filter(r=>r.omit).map(r=>[r.measurement_id,'No Ct']))
+ assert.deepEqual(signal.geneNotices(cards(decided),nameOf,ticked(['GAPDH'],['c.1','c.2'])),[])
 })

@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {chooseControl,contextWarning,controlCondition,controlLabel,doseWarning,partialWarning,usedBy,type ComparisonControls,type ConditionRow} from './comparisonControls'
 import {concentrationLabel} from './concentrations'
-import {missingMeasurements} from './setupSamples'
+import {coverageNotes} from './controlGaps'
 
 const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`
 const CUSTOM='\u0000custom'
@@ -27,7 +27,7 @@ export function ComparisonTable({conditions,controls,onChange,assays,references,
    choose(row.condition,conditions.find(other=>other.condition===value)?.samples??[])
   }
   const toggle=(name:string,checked:boolean)=>choose(row.condition,checked?[...chosen,name]:chosen.filter(sample=>sample!==name))
-  const missing=missingMeasurements(row.rows,assays,exclusions),warnings=[contextWarning(row,chosen,conditions),doseWarning(row,chosen,conditions),partialWarning(chosen,conditions)].filter(warning=>warning!==null)
+  const {missing,excluded,noResult}=coverageNotes(row.rows,assays,references,exclusions),warnings=[contextWarning(row,chosen,conditions),doseWarning(row,chosen,conditions),partialWarning(chosen,conditions)].filter(warning=>warning!==null)
   const unused=isControl&&!users.length&&conditions.length>1
   const blocking=isControl&&missing.some(note=>references.includes(note.assay))
   return <tr key={row.condition} data-control={isControl||undefined}>
@@ -43,7 +43,9 @@ export function ComparisonTable({conditions,controls,onChange,assays,references,
    <td>{warnings.map(warning=><span key={warning} className="sample-warning">{warning}</span>)}
     {unused&&<span className="sample-warning">No condition is compared with this control.</span>}
     {missing.length>0&&<span className="sample-warning">{blocking&&<strong>Control: </strong>}{missing.map(note=>`${note.assay}: no usable Ct in ${plural(note.count,'sample')}`).join('; ')}</span>}
+    {excluded.length>0&&<span className="sample-warning">{excluded.map(note=>`${note.assay}: wells excluded in ${plural(note.count,'culture')}`).join('; ')}</span>}
+    {noResult&&<span className="sample-warning"><strong>No fold change: </strong>none of its cultures has a Ct for {references.length>1?`every reference gene (${references.join(' + ')})`:references[0]}.</span>}
     {!chosen.length&&<span className="sample-warning">Needs a control</span>}
-    {!warnings.length&&!unused&&!missing.length&&chosen.length>0&&<span className="sample-ready">Ready</span>}</td>
+    {!warnings.length&&!unused&&!missing.length&&!excluded.length&&chosen.length>0&&<span className="sample-ready">Ready</span>}</td>
   </tr>})}</tbody></table></div>
 }

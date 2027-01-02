@@ -103,13 +103,17 @@ def plan_comparisons(samples: list[str], baselines: list[str], groups: dict[str,
                        _shared_warnings(samples, groups, key_of, dict(partitions), metadata or {}))
 
 
-def resolve_all(plan: Comparisons, target: str, steps: dict[str, dict[str, Any]], samples: list[str], metadata: Metadata | None) -> Resolved:
-    """The usable baseline per comparison. One failed control stops the target only when no other control works."""
+def resolve_all(plan: Comparisons, target: str, steps: dict[str, dict[str, Any]], samples: list[str], metadata: Metadata | None,
+                excluded: dict[str, list[str]] | None = None) -> Resolved:
+    """The usable baseline per comparison. One failed control stops the target only when no other control works.
+
+    excluded: sample -> the required genes of which the scientist excluded every well.
+    """
     baselines: dict[Hashable, Baseline] = {}
     problems: dict[Hashable, str] = {}
     for key, controls in plan.controls.items():
         try:
-            baselines[key] = resolve_baseline(target, controls, steps, [s for s in samples if plan.key_of[s] == key], metadata)
+            baselines[key] = resolve_baseline(target, controls, steps, [s for s in samples if plan.key_of[s] == key], metadata, excluded)
         except ValueError as error:
             if plan.mode != "condition":
                 raise
